@@ -1,0 +1,279 @@
+import { FISHING_LOOT_TABLE, SCENE_ASSETS } from "@/data/sceneData";
+import type { SceneId } from "@/types";
+
+type LoadPriority = "high" | "low";
+
+const MAX_PREFETCH_CONCURRENCY = 2;
+
+const imageCache = new Map<string, HTMLImageElement>();
+const pendingLoads = new Map<string, Promise<void>>();
+const prefetchedLinkUrls = new Set<string>();
+const prefetchQueue: string[] = [];
+const queuedUrls = new Set<string>();
+
+let activePrefetchCount = 0;
+let idleDrainScheduled = false;
+let backgroundWarmupStarted = false;
+
+/**
+ * 首屏進入樹洞時立即需要的關鍵圖層（配合 index.html 的 <link rel="preload">）
+ */
+export const CRITICAL_HOLLOW_ASSETS: readonly string[] = [
+  SCENE_ASSETS.base,
+  SCENE_ASSETS.shelves,
+  SCENE_ASSETS.bed,
+  SCENE_ASSETS.mouse,
+  SCENE_ASSETS.elf,
+  SCENE_ASSETS.characters,
+  SCENE_ASSETS.foreground,
+  SCENE_ASSETS.scrollBanner,
+  SCENE_ASSETS.checklistScroll,
+];
+
+/**
+ * 每個場景的相鄰下一步與互動素材（用於 Contextual Prefetch）
+ */
+const SCENE_ADJACENT_ASSETS: Record<SceneId, readonly string[]> = {
+  hollow: [
+    SCENE_ASSETS.baseDoorOpen,
+    SCENE_ASSETS.baseNight,
+    SCENE_ASSETS.elfCheer,
+    SCENE_ASSETS.elfEvil,
+    SCENE_ASSETS.forestDay,
+    SCENE_ASSETS.forestNight,
+    SCENE_ASSETS.emoteIdea,
+    SCENE_ASSETS.emoteMusic,
+    SCENE_ASSETS.emoteZzz,
+    SCENE_ASSETS.emoteHeart,
+    SCENE_ASSETS.emoteQuestion,
+  ],
+  forest: [
+    SCENE_ASSETS.crossroadsDay,
+    SCENE_ASSETS.crossroadsNight,
+    SCENE_ASSETS.crossroadsBlockedDay,
+    SCENE_ASSETS.crossroadsBlockedNight,
+    SCENE_ASSETS.canyonDay,
+    SCENE_ASSETS.canyonNight,
+    SCENE_ASSETS.snowman,
+    SCENE_ASSETS.ladybug,
+  ],
+  crossroads: [
+    SCENE_ASSETS.lakeDay,
+    SCENE_ASSETS.lakeNight,
+    SCENE_ASSETS.graveDay,
+    SCENE_ASSETS.graveNight,
+    SCENE_ASSETS.canyonDay,
+    SCENE_ASSETS.canyonNight,
+  ],
+  lake: [
+    ...SCENE_ASSETS.fishingRodFrames,
+    ...FISHING_LOOT_TABLE.map((item) => item.src),
+  ],
+  grave: [
+    SCENE_ASSETS.johnDoeSpirit,
+    SCENE_ASSETS.maroSpiritFaceless,
+    SCENE_ASSETS.maroSpiritCalm,
+    SCENE_ASSETS.maroSpiritCrying,
+    SCENE_ASSETS.maroWarmSmile,
+  ],
+  canyon: [
+    SCENE_ASSETS.cave,
+    SCENE_ASSETS.caveShattered,
+    SCENE_ASSETS.sewnBook,
+  ],
+  cave: [
+    SCENE_ASSETS.bossHappy,
+    SCENE_ASSETS.bossDark,
+    SCENE_ASSETS.bossReach,
+    SCENE_ASSETS.bossPhase1,
+    SCENE_ASSETS.bossPhase2,
+    SCENE_ASSETS.bossFarewell,
+    SCENE_ASSETS.bossSigil,
+    SCENE_ASSETS.bossSkillSlash,
+    SCENE_ASSETS.bossSkillRoar,
+    SCENE_ASSETS.bossSkillBeam,
+    SCENE_ASSETS.bossSkillMushroom,
+  ],
+};
+
+/**
+ * 其餘次要變體與結局素材（於背景閒置時低優先級預取）
+ */
+const BACKGROUND_IDLE_ASSETS: readonly string[] = [
+  SCENE_ASSETS.baseBloodMoon,
+  SCENE_ASSETS.baseMonster,
+  SCENE_ASSETS.elfRotten,
+  SCENE_ASSETS.mouseBone,
+  SCENE_ASSETS.monsterCaught,
+  SCENE_ASSETS.endingBadCorpses,
+  SCENE_ASSETS.endingGoodSpring,
+  ...SCENE_ADJACENT_ASSETS.crossroads,
+  ...SCENE_ADJACENT_ASSETS.canyon,
+  ...SCENE_ADJACENT_ASSETS.grave,
+  ...SCENE_ADJACENT_ASSETS.lake,
+  ...SCENE_ADJACENT_ASSETS.cave,
+];
+
+function isSaveDataEnabled(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (
+    navigator as Navigator & { connection?: { saveData?: boolean } }
+  ).connection;
+  return Boolean(conn?.saveData);
+}
+
+function scheduleIdleTask(cb: () => void, timeoutMs = 1500): void {
+  if (typeof window === "undefined") return;
+  const win = window as Window & {
+    requestIdleCallback?: (
+      callback: () => void,
+      options?: { timeout: number },
+    ) => number;
+  };
+  if (typeof win.requestIdleCallback === "function") {
+    win.requestIdleCallback(cb, { timeout: timeoutMs });
+  } else {
+    window.setTimeout(cb, 120);
+  }
+}
+
+function injectPrefetchLink(src: string): void {
+  if (typeof document === "undefined") return;
+  if (prefetchedLinkUrls.has(src)) return;
+  prefetchedLinkUrls.add(src);
+
+  const link = document.createElement("link");
+  link.rel = "prefetch";
+  link.as = "image";
+  link.href = src;
+  document.head.appendChild(link);
+}
+
+function loadSingleAsset(src: string, priority: LoadPriority): Promise<void> {
+  if (typeof Image === "undefined") return Promise.resolve();
+
+  const cached = imageCache.get(src);
+  if (cached?.complete && cached.naturalWidth > 0) {
+    return Promise.resolve();
+  }
+
+  const existing = pendingLoads.get(src);
+  if (existing) return existing;
+
+  const promise = new Promise<void>((resolve) => {
+    const img = new Image();
+    img.decoding = "async";
+    if ("fetchPriority" in img) {
+      img.fetchPriority = priority;
+    }
+
+    const finalize = () => {
+      pendingLoads.delete(src);
+      resolve();
+    };
+
+    img.onload = () => {
+      imageCache.set(src, img);
+      finalize();
+    };
+    img.onerror = finalize;
+    img.src = src;
+
+    if (img.complete && img.naturalWidth > 0) {
+      imageCache.set(src, img);
+      finalize();
+    }
+  });
+
+  pendingLoads.set(src, promise);
+  return promise;
+}
+
+function drainPrefetchQueue(): void {
+  idleDrainScheduled = false;
+  while (
+    activePrefetchCount < MAX_PREFETCH_CONCURRENCY &&
+    prefetchQueue.length > 0
+  ) {
+    const nextSrc = prefetchQueue.shift();
+    if (!nextSrc) continue;
+    queuedUrls.delete(nextSrc);
+
+    const cached = imageCache.get(nextSrc);
+    if (cached?.complete && cached.naturalWidth > 0) continue;
+
+    activePrefetchCount += 1;
+    injectPrefetchLink(nextSrc);
+    void loadSingleAsset(nextSrc, "low").finally(() => {
+      activePrefetchCount -= 1;
+      if (prefetchQueue.length > 0 && !idleDrainScheduled) {
+        idleDrainScheduled = true;
+        scheduleIdleTask(drainPrefetchQueue, 1200);
+      }
+    });
+  }
+}
+
+/**
+ * 立即預載高優先級素材（例如首屏或即將顯示的互動圖片）
+ */
+export function preloadAssets(urls: readonly string[]): Promise<void[]> {
+  return Promise.all(urls.map((url) => loadSingleAsset(url, "high")));
+}
+
+/**
+ * 將素材加入低優先級、限流且閒置執行的 Prefetch 佇列
+ */
+export function prefetchAssets(
+  urls: readonly string[],
+  front = false,
+): void {
+  if (isSaveDataEnabled()) return;
+
+  const additions: string[] = [];
+  for (const url of urls) {
+    const cached = imageCache.get(url);
+    if (cached?.complete && cached.naturalWidth > 0) continue;
+    if (pendingLoads.has(url) || queuedUrls.has(url)) continue;
+    queuedUrls.add(url);
+    additions.push(url);
+  }
+
+  if (additions.length === 0) return;
+
+  if (front) {
+    prefetchQueue.unshift(...additions);
+  } else {
+    prefetchQueue.push(...additions);
+  }
+
+  if (!idleDrainScheduled && activePrefetchCount < MAX_PREFETCH_CONCURRENCY) {
+    idleDrainScheduled = true;
+    scheduleIdleTask(drainPrefetchQueue, 800);
+  }
+}
+
+/**
+ * 根據玩家目前所在的場景，將相鄰場景與互動素材插隊至 Prefetch 佇列前端
+ */
+export function prefetchForScene(scene: SceneId): void {
+  const targets = SCENE_ADJACENT_ASSETS[scene];
+  if (targets.length > 0) {
+    prefetchAssets(targets, true);
+  }
+}
+
+/**
+ * 在首屏關鍵圖層載入完成後啟動背景閒置預取，避免與首屏搶頻寬
+ */
+export function startBackgroundAssetWarmup(): void {
+  if (backgroundWarmupStarted || isSaveDataEnabled()) return;
+  backgroundWarmupStarted = true;
+
+  void preloadAssets(CRITICAL_HOLLOW_ASSETS).then(() => {
+    prefetchAssets(SCENE_ADJACENT_ASSETS.hollow, true);
+    scheduleIdleTask(() => {
+      prefetchAssets(BACKGROUND_IDLE_ASSETS, false);
+    }, 2500);
+  });
+}

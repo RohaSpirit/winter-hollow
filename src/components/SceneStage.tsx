@@ -3,6 +3,10 @@ import { AtmosphereCanvas } from "@/components/AtmosphereCanvas";
 import { CheckStampIcon } from "@/components/Icons";
 import { LakeFishingOverlay } from "@/components/LakeFishingOverlay";
 import {
+  prefetchForScene,
+  startBackgroundAssetWarmup,
+} from "@/lib/assetPreloader";
+import {
   CANYON_HOTSPOTS,
   CAVE_HOTSPOTS,
   CROSSROADS_HOTSPOTS,
@@ -142,25 +146,12 @@ export function SceneStage({
   });
 
   useEffect(() => {
-    const preload = (src: string) => {
-      const img = new Image();
-      img.src = src;
-    };
-    preload(SCENE_ASSETS.elfCheer);
-    preload(SCENE_ASSETS.elfEvil);
-    preload(SCENE_ASSETS.elfRotten);
-    preload(SCENE_ASSETS.mouseBone);
-    preload(SCENE_ASSETS.baseDoorOpen);
-    preload(SCENE_ASSETS.baseNight);
-    preload(SCENE_ASSETS.baseBloodMoon);
-    preload(SCENE_ASSETS.baseMonster);
-    preload(SCENE_ASSETS.forestDay);
-    preload(SCENE_ASSETS.forestNight);
-    preload(SCENE_ASSETS.canyonDay);
-    preload(SCENE_ASSETS.canyonNight);
-    preload(SCENE_ASSETS.cave);
-    preload(SCENE_ASSETS.caveShattered);
+    startBackgroundAssetWarmup();
   }, []);
+
+  useEffect(() => {
+    prefetchForScene(activeScene);
+  }, [activeScene]);
 
   const handleScenePointerMove = (event: MouseEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -394,6 +385,8 @@ export function SceneStage({
           src={baseSrc}
           alt="冬日雪景裡的溫暖樹洞小屋底圖"
           draggable={false}
+          fetchPriority="high"
+          decoding="async"
           className="relative z-0 block size-full object-cover"
         />
 
@@ -413,6 +406,7 @@ export function SceneStage({
             src={SCENE_ASSETS.shelves}
             alt=""
             draggable={false}
+            decoding="async"
             aria-hidden="true"
             className={`block size-full object-cover ${
               layerPulse?.target === "shelves" ? "animate-layer-pulse" : ""
@@ -429,6 +423,7 @@ export function SceneStage({
             src={SCENE_ASSETS.bed}
             alt=""
             draggable={false}
+            decoding="async"
             aria-hidden="true"
             className={`block size-full object-cover ${
               layerPulse?.target === "bed" ? "animate-layer-pulse" : ""
@@ -456,6 +451,7 @@ export function SceneStage({
                 src={SCENE_ASSETS.mouse}
                 alt=""
                 draggable={false}
+                decoding="async"
                 aria-hidden="true"
                 className={`block size-full object-cover ${
                   layerPulse?.target === "mouse" ? "animate-char-boing" : ""
@@ -521,6 +517,7 @@ export function SceneStage({
                 src={SCENE_ASSETS.elf}
                 alt=""
                 draggable={false}
+                decoding="async"
                 aria-hidden="true"
                 className={`block size-full object-cover ${
                   layerPulse?.target === "elf" ? "animate-char-boing" : ""
@@ -543,6 +540,7 @@ export function SceneStage({
             src={SCENE_ASSETS.foreground}
             alt=""
             draggable={false}
+            decoding="async"
             aria-hidden="true"
             className={`block size-full object-cover ${
               layerPulse?.target === "foreground" ? "animate-layer-pulse" : ""

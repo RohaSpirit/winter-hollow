@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { FISHING_LOOT_TABLE, SCENE_ASSETS } from "@/data/sceneData";
+import { preloadAssets } from "@/lib/assetPreloader";
 import { audioEngine } from "@/lib/audio";
 import type { FishingLootItem } from "@/types";
 
@@ -85,10 +86,7 @@ export function LakeFishingOverlay({
   }, [phase]);
 
   useEffect(() => {
-    for (const src of SCENE_ASSETS.fishingRodFrames) {
-      const img = new Image();
-      img.src = src;
-    }
+    void preloadAssets(SCENE_ASSETS.fishingRodFrames);
     return () => {
       if (waitTimerRef.current !== null) {
         window.clearTimeout(waitTimerRef.current);
