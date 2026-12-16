@@ -1,0 +1,770 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { SCENE_ASSETS } from "@/data/sceneData";
+import { audioEngine } from "@/lib/audio";
+
+interface ChaseMinigameProps {
+  onEscaped: () => void;
+  onGiveUp: () => void;
+}
+
+const LOGICAL_W = 960;
+const LOGICAL_H = 440;
+const GROUND_Y = 356;
+const SURVIVE_SECONDS = 25;
+const MAX_HITS = 2;
+
+interface Obstacle {
+  id: number;
+  kind: "stump" | "thorns" | "crow";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  flapPhase: number;
+}
+
+interface BgSnow {
+  x: number;
+  y: number;
+  r: number;
+  vx: number;
+  vy: number;
+}
+
+interface Star {
+  x: number;
+  y: number;
+  r: number;
+  phase: number;
+}
+
+export function ChaseMinigame({ onEscaped, onGiveUp }: ChaseMinigameProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [phase, setPhase] = useState<"playing" | "escaped" | "caught">("playing");
+  const [secondsLeft, setSecondsLeft] = useState(SURVIVE_SECONDS);
+  const [hits, setHits] = useState(0);
+  const [runSeed, setRunSeed] = useState(0);
+
+  const onEscapedRef = useRef(onEscaped);
+  useEffect(() => {
+    onEscapedRef.current = onEscaped;
+  }, [onEscaped]);
+
+  const inputRef = useRef({
+    jumpQueued: false,
+    ducking: false,
+  });
+
+  const triggerJump = useCallback(() => {
+    inputRef.current.jumpQueued = true;
+  }, []);
+
+  const setDucking = useCallback((duck: boolean) => {
+    inputRef.current.ducking = duck;
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "Space" || event.code === "ArrowUp" || event.key.toLowerCase() === "w") {
+        event.preventDefault();
+        triggerJump();
+      } else if (event.code === "ArrowDown" || event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        setDucking(true);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === "ArrowDown" || event.key.toLowerCase() === "s") {
+        setDucking(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [setDucking, triggerJump]);
+
+  useEffect(() => {
+    if (phase !== "escaped") return;
+    const timer = window.setTimeout(() => {
+      onEscapedRef.current();
+    }, 1450);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+
+  useEffect(() => {
+    const img = new Image();
+    img.src = SCENE_ASSETS.monsterCaught;
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = LOGICAL_W * dpr;
+    canvas.height = LOGICAL_H * dpr;
+
+    const stars: Star[] = Array.from({ length: 42 }, () => ({
+      x: Math.random() * LOGICAL_W,
+      y: 18 + Math.random() * 190,
+      r: 0.8 + Math.random() * 1.5,
+      phase: Math.random() * Math.PI * 2,
+    }));
+
+    const snow: BgSnow[] = Array.from({ length: 65 }, () => ({
+      x: Math.random() * LOGICAL_W,
+      y: Math.random() * LOGICAL_H,
+      r: 1.2 + Math.random() * 2.2,
+      vx: -90 - Math.random() * 70,
+      vy: 35 + Math.random() * 45,
+    }));
+
+    let elapsed = 0;
+    let lastTime = performance.now();
+    let scrollNear = 0;
+    let scrollMid = 0;
+    let scrollFar = 0;
+    let spawnTimer = 1.1;
+    let nextObsId = 1;
+    let currentHits = 0;
+    let invulnTimer = 0;
+    let monsterX = 88;
+    let gameEnded = false;
+
+    const player = {
+      x: 235,
+      y: GROUND_Y,
+      vy: 0,
+      grounded: true,
+      runCycle: 0,
+    };
+
+    const obstacles: Obstacle[] = [];
+    let rafId = 0;
+
+    const drawTreeSilhouette = (
+      x: number,
+      baseY: number,
+      h: number,
+      w: number,
+      fill: string,
+      snowCap: boolean,
+    ) => {
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(x, baseY - h);
+      ctx.lineTo(x + w * 0.5, baseY);
+      ctx.lineTo(x - w * 0.5, baseY);
+      ctx.closePath();
+      ctx.fill();
+
+      if (snowCap) {
+        ctx.fillStyle = "rgba(218, 232, 248, 0.32)";
+        ctx.beginPath();
+        ctx.moveTo(x, baseY - h);
+        ctx.lineTo(x + w * 0.18, baseY - h * 0.68);
+        ctx.lineTo(x - w * 0.14, baseY - h * 0.72);
+        ctx.closePath();
+        ctx.fill();
+      }
+    };
+
+    const drawMushroomElf = (
+      px: number,
+      py: number,
+      ducking: boolean,
+      runCycle: number,
+      grounded: boolean,
+      flashing: boolean,
+    ) => {
+      if (flashing && Math.floor(elapsed * 20) % 2 === 0) return;
+
+      ctx.save();
+      ctx.translate(px, py);
+
+      // Ground shadow
+      const shadowScale = Math.max(0.45, 1 - (GROUND_Y - py) / 220);
+      ctx.fillStyle = "rgba(8, 12, 24, 0.45)";
+      ctx.beginPath();
+      ctx.ellipse(0, GROUND_Y - py + 3, 22 * shadowScale, 6 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (ducking && grounded) {
+        ctx.scale(1.12, 0.68);
+      }
+
+      // Legs
+      const legSwing = grounded ? Math.sin(runCycle) * 11 : 6;
+      ctx.strokeStyle = "#3b526b";
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-4, -18);
+      ctx.lineTo(-4 + legSwing, -3);
+      ctx.moveTo(4, -18);
+      ctx.lineTo(4 - legSwing, -3);
+      ctx.stroke();
+
+      // Boots
+      ctx.fillStyle = "#6e472b";
+      ctx.beginPath();
+      ctx.arc(-4 + legSwing, -2, 4.5, 0, Math.PI * 2);
+      ctx.arc(4 - legSwing, -2, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Yellow sweater torso
+      ctx.fillStyle = "#e8b948";
+      ctx.strokeStyle = "#2b1d14";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-13, -44, 26, 26, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flowing scarf tail
+      const scarfWave = Math.sin(runCycle * 1.3) * 4;
+      ctx.strokeStyle = "#c84b31";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-6, -42);
+      ctx.quadraticCurveTo(-22, -44 + scarfWave, -34, -36 - scarfWave);
+      ctx.stroke();
+      ctx.strokeStyle = "#6495a8";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-14, -42 + scarfWave * 0.3);
+      ctx.lineTo(-26, -39 - scarfWave * 0.4);
+      ctx.stroke();
+
+      // Face
+      ctx.fillStyle = "#f9dec9";
+      ctx.beginPath();
+      ctx.arc(2, -52, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#2b1d14";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Determined eye
+      ctx.fillStyle = "#2b1d14";
+      ctx.beginPath();
+      ctx.arc(7, -53, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Mushroom cap
+      ctx.fillStyle = "#d44b32";
+      ctx.strokeStyle = "#2b1d14";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-22, -55);
+      ctx.quadraticCurveTo(0, -86, 24, -55);
+      ctx.quadraticCurveTo(0, -50, -22, -55);
+      ctx.fill();
+      ctx.stroke();
+
+      // White mushroom spots
+      ctx.fillStyle = "#f8eedb";
+      ctx.beginPath();
+      ctx.arc(-8, -64, 3.6, 0, Math.PI * 2);
+      ctx.arc(6, -68, 4.2, 0, Math.PI * 2);
+      ctx.arc(14, -60, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    };
+
+    const drawMonster = (mx: number, t: number) => {
+      ctx.save();
+      const bob = Math.sin(t * 9) * 5;
+      ctx.translate(mx, GROUND_Y + bob);
+
+      // Dark aura
+      const aura = ctx.createRadialGradient(0, -55, 8, 0, -55, 85);
+      aura.addColorStop(0, "rgba(8, 4, 14, 0.85)");
+      aura.addColorStop(0.6, "rgba(25, 8, 22, 0.45)");
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, -55, 85, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Shadowy tendrils reaching forward
+      ctx.strokeStyle = "#08060c";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      for (let i = 0; i < 4; i += 1) {
+        const reach = Math.sin(t * 10 + i * 1.4) * 14;
+        ctx.beginPath();
+        ctx.moveTo(8, -72 + i * 16);
+        ctx.quadraticCurveTo(36, -78 + i * 15 + reach * 0.4, 54 + reach, -64 + i * 14);
+        ctx.stroke();
+      }
+
+      // Shadow body
+      ctx.fillStyle = "#09070e";
+      ctx.beginPath();
+      ctx.ellipse(0, -56, 32, 54, 0.14, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Glowing white eyes
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "rgba(255, 255, 255, 0.9)";
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.ellipse(10, -78, 5, 3.5, -0.15, 0, Math.PI * 2);
+      ctx.ellipse(22, -76, 4.5, 3.2, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    };
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      if (!gameEnded) {
+        elapsed += dt;
+        const speed = 370;
+        scrollFar += speed * 0.18 * dt;
+        scrollMid += speed * 0.45 * dt;
+        scrollNear += speed * dt;
+
+        // Player jump & gravity
+        if (inputRef.current.jumpQueued && player.grounded) {
+          player.vy = -760;
+          player.grounded = false;
+          audioEngine.playJump();
+        }
+        inputRef.current.jumpQueued = false;
+
+        const gravity = inputRef.current.ducking && !player.grounded ? 3900 : 2150;
+        player.vy += gravity * dt;
+        player.y += player.vy * dt;
+        if (player.y >= GROUND_Y) {
+          player.y = GROUND_Y;
+          player.vy = 0;
+          player.grounded = true;
+        }
+        player.runCycle += dt * (speed / 28);
+
+        if (invulnTimer > 0) {
+          invulnTimer = Math.max(0, invulnTimer - dt);
+        }
+
+        // Monster gradually inches closer if player stumbled
+        const targetMonsterX = currentHits === 0 ? 84 : 155;
+        monsterX += (targetMonsterX - monsterX) * Math.min(1, dt * 4.5);
+
+        // Spawn obstacles (stop spawning in last 1.8s so safe door arrives cleanly)
+        if (elapsed < SURVIVE_SECONDS - 1.8) {
+          spawnTimer -= dt;
+          if (spawnTimer <= 0) {
+            const canCrow = elapsed >= 7;
+            const roll = Math.random();
+            if (canCrow && roll > 0.66) {
+              const highCrow = Math.random() > 0.45;
+              obstacles.push({
+                id: nextObsId++,
+                kind: "crow",
+                x: LOGICAL_W + 40,
+                y: highCrow ? GROUND_Y - 58 : GROUND_Y - 22,
+                w: 44,
+                h: 26,
+                flapPhase: Math.random() * Math.PI * 2,
+              });
+            } else if (roll > 0.33) {
+              obstacles.push({
+                id: nextObsId++,
+                kind: "thorns",
+                x: LOGICAL_W + 40,
+                y: GROUND_Y,
+                w: 42,
+                h: 34,
+                flapPhase: 0,
+              });
+            } else {
+              obstacles.push({
+                id: nextObsId++,
+                kind: "stump",
+                x: LOGICAL_W + 40,
+                y: GROUND_Y,
+                w: 36,
+                h: 44,
+                flapPhase: 0,
+              });
+            }
+            const minGap = Math.max(0.75, 1.32 - elapsed * 0.018);
+            spawnTimer = minGap + Math.random() * 0.65;
+          }
+        }
+
+        // Update obstacles & collision
+        const pH = inputRef.current.ducking && player.grounded ? 36 : 58;
+        const pBox = {
+          left: player.x - 12,
+          right: player.x + 12,
+          top: player.y - pH,
+          bottom: player.y - 4,
+        };
+
+        for (let i = obstacles.length - 1; i >= 0; i -= 1) {
+          const obs = obstacles[i];
+          if (!obs) continue;
+          const obsSpeed = obs.kind === "crow" ? speed * 1.12 : speed;
+          obs.x -= obsSpeed * dt;
+          obs.flapPhase += dt * 14;
+
+          if (obs.x < -80) {
+            obstacles.splice(i, 1);
+            continue;
+          }
+
+          if (invulnTimer <= 0) {
+            const oBox =
+              obs.kind === "crow"
+                ? {
+                    left: obs.x - obs.w * 0.38,
+                    right: obs.x + obs.w * 0.38,
+                    top: obs.y - obs.h * 0.4,
+                    bottom: obs.y + obs.h * 0.4,
+                  }
+                : {
+                    left: obs.x - obs.w * 0.36,
+                    right: obs.x + obs.w * 0.36,
+                    top: obs.y - obs.h + 6,
+                    bottom: obs.y - 2,
+                  };
+
+            const hit =
+              pBox.right > oBox.left &&
+              pBox.left < oBox.right &&
+              pBox.bottom > oBox.top &&
+              pBox.top < oBox.bottom;
+
+            if (hit) {
+              currentHits += 1;
+              setHits(currentHits);
+              audioEngine.playStumble();
+              if (currentHits >= MAX_HITS) {
+                gameEnded = true;
+                setPhase("caught");
+              } else {
+                invulnTimer = 1.3;
+              }
+            }
+          }
+        }
+
+        const remaining = Math.max(0, Math.ceil(SURVIVE_SECONDS - elapsed));
+        setSecondsLeft(remaining);
+
+        if (elapsed >= SURVIVE_SECONDS && !gameEnded) {
+          gameEnded = true;
+          audioEngine.playCompleteFanfare();
+          setPhase("escaped");
+        }
+      }
+
+      // === RENDER ===
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      // Night sky gradient
+      const sky = ctx.createLinearGradient(0, 0, 0, LOGICAL_H);
+      sky.addColorStop(0, "#0b1124");
+      sky.addColorStop(0.65, "#15223d");
+      sky.addColorStop(1, "#1e2e4a");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+      // Twinkling stars
+      for (const s of stars) {
+        const a = 0.35 + 0.55 * Math.sin(elapsed * 2.5 + s.phase);
+        ctx.fillStyle = `rgba(240, 246, 255, ${a.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Crescent moon
+      ctx.save();
+      ctx.fillStyle = "#f4ebd0";
+      ctx.shadowColor = "rgba(244, 235, 208, 0.45)";
+      ctx.shadowBlur = 22;
+      ctx.beginPath();
+      ctx.arc(780, 82, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#0e162e";
+      ctx.shadowBlur = 0;
+      ctx.beginPath();
+      ctx.arc(792, 74, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Far parallax pines
+      const farSpacing = 120;
+      const farOffset = scrollFar % farSpacing;
+      for (let x = -farOffset - farSpacing; x < LOGICAL_W + farSpacing; x += farSpacing) {
+        drawTreeSilhouette(x, GROUND_Y, 130, 74, "#131e36", true);
+      }
+
+      // Mid parallax pines
+      const midSpacing = 175;
+      const midOffset = scrollMid % midSpacing;
+      for (let x = -midOffset - midSpacing; x < LOGICAL_W + midSpacing; x += midSpacing) {
+        drawTreeSilhouette(x + 40, GROUND_Y, 175, 94, "#0d1528", true);
+      }
+
+      // Snowy ground
+      ctx.fillStyle = "#c9d9ec";
+      ctx.fillRect(0, GROUND_Y, LOGICAL_W, LOGICAL_H - GROUND_Y);
+      ctx.fillStyle = "#95adc9";
+      ctx.fillRect(0, GROUND_Y + 26, LOGICAL_W, LOGICAL_H - GROUND_Y - 26);
+
+      // Ground snow tufts
+      const nearSpacing = 140;
+      const nearOffset = scrollNear % nearSpacing;
+      ctx.fillStyle = "#e6f0fa";
+      for (let x = -nearOffset - nearSpacing; x < LOGICAL_W + nearSpacing; x += nearSpacing) {
+        ctx.beginPath();
+        ctx.ellipse(x, GROUND_Y + 12, 22, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Safe hollow door appearing at the end
+      if (elapsed >= SURVIVE_SECONDS - 2.2) {
+        const doorProgress = Math.min(1, (elapsed - (SURVIVE_SECONDS - 2.2)) / 2.2);
+        const doorX = LOGICAL_W + 70 - doorProgress * (LOGICAL_W - 210);
+        ctx.save();
+        ctx.fillStyle = "#4d3524";
+        ctx.strokeStyle = "#2b1c12";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(doorX - 36, GROUND_Y - 108, 72, 108, [34, 34, 0, 0]);
+        ctx.fill();
+        ctx.stroke();
+
+        // Warm glowing round window
+        ctx.fillStyle = "#ffdf85";
+        ctx.shadowColor = "rgba(255, 210, 100, 0.85)";
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.arc(doorX, GROUND_Y - 68, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Obstacles
+      for (const obs of obstacles) {
+        if (obs.kind === "stump") {
+          ctx.fillStyle = "#4d3322";
+          ctx.strokeStyle = "#24160e";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(obs.x - 16, obs.y - obs.h, 32, obs.h, 5);
+          ctx.fill();
+          ctx.stroke();
+          // Snow top
+          ctx.fillStyle = "#eef6ff";
+          ctx.beginPath();
+          ctx.ellipse(obs.x, obs.y - obs.h + 2, 18, 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (obs.kind === "thorns") {
+          ctx.fillStyle = "#2a2029";
+          ctx.strokeStyle = "#160f16";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(obs.x - 20, obs.y);
+          ctx.lineTo(obs.x - 12, obs.y - 26);
+          ctx.lineTo(obs.x - 3, obs.y - 14);
+          ctx.lineTo(obs.x + 5, obs.y - 34);
+          ctx.lineTo(obs.x + 14, obs.y - 18);
+          ctx.lineTo(obs.x + 21, obs.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // Night crow
+          const wingY = Math.sin(obs.flapPhase) * 10;
+          ctx.save();
+          ctx.translate(obs.x, obs.y);
+          ctx.fillStyle = "#14111c";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 16, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Wing
+          ctx.strokeStyle = "#14111c";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(-2, -2);
+          ctx.quadraticCurveTo(6, -16 + wingY, 18, -6 + wingY);
+          ctx.stroke();
+          // Red eye
+          ctx.fillStyle = "#e64848";
+          ctx.beginPath();
+          ctx.arc(-10, -2, 2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // Characters
+      drawMushroomElf(
+        player.x,
+        player.y,
+        inputRef.current.ducking,
+        player.runCycle,
+        player.grounded,
+        invulnTimer > 0,
+      );
+      drawMonster(monsterX, elapsed);
+
+      // Driving night snow
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+      for (const f of snow) {
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        if (f.x < -5) f.x = LOGICAL_W + 5;
+        if (f.y > LOGICAL_H + 5) f.y = -5;
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [runSeed]);
+
+  const handleRetry = () => {
+    setHits(0);
+    setSecondsLeft(SURVIVE_SECONDS);
+    setPhase("playing");
+    setRunSeed((prev) => prev + 1);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="黑夜森林追逐戰"
+      className="fixed inset-0 z-[65] flex items-center justify-center bg-[#060913]/92 p-3 backdrop-blur-sm sm:p-6"
+    >
+      <div className="relative flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#4a628a]/50 bg-[#0d1426] shadow-[0_0_60px_rgba(0,0,0,0.75)]">
+        {/* Top Chase HUD */}
+        <div className="flex items-center justify-between border-b border-white/10 bg-[#121c33] px-4 py-2.5 text-parchment">
+          <div className="flex items-center gap-3">
+            <span className="font-(--font-serif-story) text-sm font-bold tracking-wide text-[#ff9b85] sm:text-base">
+              逃離黑夜怪物！
+            </span>
+            <span className="text-xs text-white/75">
+              體力：{"♥".repeat(Math.max(0, MAX_HITS - hits))}
+              {"♡".repeat(hits)}
+            </span>
+          </div>
+          <div className="flex items-center gap-2 font-mono text-xs sm:text-sm">
+            <span className="text-white/75">距離樹洞</span>
+            <span className="rounded bg-white/10 px-2 py-0.5 font-bold text-amber-glow">
+              {secondsLeft}s
+            </span>
+          </div>
+        </div>
+
+        {/* Game Canvas */}
+        <div
+          onPointerDown={() => {
+            if (phase === "playing") triggerJump();
+          }}
+          className="relative aspect-[960/440] w-full cursor-pointer select-none overflow-hidden"
+        >
+          <canvas
+            ref={canvasRef}
+            className="block size-full"
+          />
+
+          {/* Escaped Overlay */}
+          {phase === "escaped" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0d1426]/65 text-center backdrop-blur-[2px]">
+              <h3 className="font-(--font-serif-story) text-2xl font-bold text-amber-glow drop-shadow sm:text-3xl">
+                成功逃回樹洞了！
+              </h3>
+              <p className="mt-2 text-sm text-parchment/90">
+                立刻扣緊木門門栓，正在返回小屋……
+              </p>
+            </div>
+          )}
+
+          {/* Caught Overlay */}
+          {phase === "caught" && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#140507]/85 p-4 text-center backdrop-blur-xs">
+              <img
+                src={SCENE_ASSETS.monsterCaught}
+                alt="黑暗中的森林怪物"
+                draggable={false}
+                className="mb-2 h-36 w-auto object-contain drop-shadow-[0_0_24px_rgba(180,20,20,0.65)] sm:h-48"
+              />
+              <h3 className="blood-text font-(--font-serif-story) text-2xl font-black tracking-wider sm:text-3xl">
+                被黑暗追上了……
+              </h3>
+              <div className="mt-4 flex gap-3">
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  className="cursor-pointer rounded-xl bg-toadstool px-5 py-2 text-sm font-semibold text-parchment shadow transition hover:bg-toadstool/90"
+                >
+                  再逃一次
+                </button>
+                <button
+                  type="button"
+                  onClick={onGiveUp}
+                  className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-4 py-2 text-sm font-semibold text-parchment transition hover:bg-white/20"
+                >
+                  返回小屋
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Controls / Hints */}
+        <div className="flex items-center justify-between border-t border-white/10 bg-[#121c33] px-4 py-2 text-xs text-white/75">
+          <span>
+            空白鍵 / ↑ / 點擊畫面：跳躍　·　↓ / S：蹲下閃避夜鴉
+          </span>
+          <div className="flex items-center gap-2 sm:hidden">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setDucking(true);
+              }}
+              onPointerUp={() => setDucking(false)}
+              onPointerLeave={() => setDucking(false)}
+              className="rounded border border-white/25 bg-white/10 px-2.5 py-1 font-semibold text-white"
+            >
+              蹲下
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                triggerJump();
+              }}
+              className="rounded border border-amber-glow/50 bg-amber-warm/30 px-2.5 py-1 font-semibold text-amber-glow"
+            >
+              跳躍
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

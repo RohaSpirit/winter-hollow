@@ -1,0 +1,1630 @@
+import { useEffect, useRef, useState } from "react";
+import { SCENE_ASSETS } from "@/data/sceneData";
+import { audioEngine } from "@/lib/audio";
+
+interface BossBattleModalProps {
+  loopCount: number;
+  canMaroRevive?: boolean;
+  onVictory: () => void;
+  onDefeat: (reasonText: string) => void;
+}
+
+type BossSkillKind = "slash" | "roar" | "beam" | "mushroom" | "sigils";
+
+const BOSS_SKILL_META: Record<
+  BossSkillKind,
+  { src: string; label: string; colorClass: string }
+> = {
+  slash: {
+    src: SCENE_ASSETS.bossSkillSlash,
+    label: "⚠ 寒冰裂地斬！左右閃避！",
+    colorClass: "text-[#8be9ff] border-[#8be9ff]/65",
+  },
+  mushroom: {
+    src: SCENE_ASSETS.bossSkillMushroom,
+    label: "⚠ 熾熱孢子蘑菇連彈！閃開紅圈！",
+    colorClass: "text-[#ffb36b] border-[#ff8c42]/75",
+  },
+  beam: {
+    src: SCENE_ASSETS.bossSkillBeam,
+    label: "⚠ 極光永冬吐息！快往側翼衝刺！",
+    colorClass: "text-[#a5f3fc] border-[#38bdf8]/75",
+  },
+  roar: {
+    src: SCENE_ASSETS.bossSkillRoar,
+    label: "⚠ 血紅法陣・樹根暴走！",
+    colorClass: "text-[#ff7b7b] border-[#ff5252]/75",
+  },
+  sigils: {
+    src: SCENE_ASSETS.bossSkillRoar,
+    label: "⚠ 輪迴封印陣！快點擊擊破 4 個魔法陣！",
+    colorClass: "text-[#fde047] border-[#facc15]/80",
+  },
+};
+
+const PRE_BATTLE_DIALOGUES = [
+  { text: "「又來到這裡了啊～人類？」", mood: "happy" },
+  { text: "「想要親手逃離這個冬天嗎？」", mood: "happy" },
+  { text: "「是的，就像逃離你所有的罪。」", mood: "happy" },
+  { text: "「曾有陽光從指間灑落，曾有春風能吹入峽谷......」", mood: "happy" },
+  {
+    text: "「我便觀察，那人類踏著輕快的步伐而來，在如此歡愉的日子裡，像他那樣的人身後所伴隨的......」",
+    mood: "happy",
+  },
+  { text: "「是死亡......」", mood: "dark" },
+] as const;
+
+const LOGICAL_W = 960;
+const LOGICAL_H = 720;
+const HORIZON_Y = 305;
+const GROUND_BOTTOM = 695;
+const MAX_PLAYER_HP = 4;
+const MAX_BOSS_HP = 300;
+const FROST_SLOW_DURATION = 15.0;
+const FROST_SLOW_MULTIPLIER = 0.65;
+
+function cutoutCornerBackground(img: HTMLImageElement): HTMLCanvasElement | null {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  if (w <= 0 || h <= 0) return null;
+
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  if (!octx) return null;
+
+  octx.drawImage(img, 0, 0);
+  const imageData = octx.getImageData(0, 0, w, h);
+  const data = imageData.data;
+
+  // Sample top-left corner color as background reference
+  const bgR = data[0] ?? 255;
+  const bgG = data[1] ?? 255;
+  const bgB = data[2] ?? 255;
+
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+
+  const isBgLike = (idx: number) => {
+    const p = idx * 4;
+    const r = data[p] ?? 0;
+    const g = data[p + 1] ?? 0;
+    const b = data[p + 2] ?? 0;
+    const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+    const brightness = (r + g + b) / 3;
+    return dist <= 85 || brightness > 215;
+  };
+
+  const enqueue = (x: number, y: number) => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    const idx = y * w + x;
+    if (visited[idx] || !isBgLike(idx)) return;
+    visited[idx] = 1;
+    queue[tail++] = idx;
+  };
+
+  // Seed from all 4 borders
+  for (let x = 0; x < w; x += 4) {
+    enqueue(x, 0);
+    enqueue(x, h - 1);
+  }
+  for (let y = 0; y < h; y += 4) {
+    enqueue(0, y);
+    enqueue(w - 1, y);
+  }
+
+  while (head < tail) {
+    const idx = queue[head++]!;
+    data[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    enqueue(x + 1, y);
+    enqueue(x - 1, y);
+    enqueue(x, y + 1);
+    enqueue(x, y - 1);
+  }
+
+  octx.putImageData(imageData, 0, 0);
+  return off;
+}
+
+function project25D(x: number, z: number) {
+  const t = Math.max(0, Math.min(1, (1.05 - z) / 0.9));
+  const persp = Math.pow(t, 1.15);
+  const scale = 0.42 + 0.68 * persp;
+  const screenY = HORIZON_Y + 35 + persp * (GROUND_BOTTOM - HORIZON_Y - 55);
+  const halfW = 175 + persp * 265;
+  const screenX = LOGICAL_W / 2 + x * halfW;
+  return { sx: screenX, sy: screenY, scale, halfW };
+}
+
+interface PlayerBolt {
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+}
+
+interface HazardZone {
+  id: number;
+  kind: "lane" | "circle" | "beam";
+  isFrost: boolean;
+  x: number;
+  z: number;
+  rx: number;
+  rz: number;
+  warnTimer: number;
+  warnDuration: number;
+  activeTimer: number;
+  hitPlayer: boolean;
+}
+
+interface MushroomBomb {
+  startX: number;
+  startZ: number;
+  targetX: number;
+  targetZ: number;
+  elapsed: number;
+  duration: number;
+}
+
+interface HitSpark {
+  sx: number;
+  sy: number;
+  vx: number;
+  vy: number;
+  life: number;
+  color: string;
+}
+
+interface DashGhost {
+  x: number;
+  z: number;
+  life: number;
+}
+
+interface RandomSigilTarget {
+  id: number;
+  leftPct: number;
+  topPct: number;
+}
+
+export function BossBattleModal({
+  loopCount,
+  canMaroRevive = false,
+  onVictory,
+  onDefeat,
+}: BossBattleModalProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [introIndex, setIntroIndex] = useState(0);
+  const [forceStage, setForceStage] = useState<
+    "idle" | "shattering" | "reaching" | "pressed"
+  >("idle");
+  const [introSprites, setIntroSprites] = useState<{
+    happy: string | null;
+    dark: string | null;
+    reach: string | null;
+    maroSmile: string | null;
+  }>({
+    happy: null,
+    dark: null,
+    reach: null,
+    maroSmile: null,
+  });
+  const [playerHp, setPlayerHp] = useState(MAX_PLAYER_HP);
+  const [bossHp, setBossHp] = useState(MAX_BOSS_HP);
+  const [phase, setPhase] = useState<1 | 2>(1);
+  const [dashReadyPct, setDashReadyPct] = useState(100);
+  const [slowSecondsLeft, setSlowSecondsLeft] = useState(0);
+  const [showDecoy, setShowDecoy] = useState(false);
+  const [randomSigils, setRandomSigils] = useState<RandomSigilTarget[]>([]);
+  const [sigilTimeLeft, setSigilTimeLeft] = useState(0);
+  const [activeCutin, setActiveCutin] = useState<{
+    kind: BossSkillKind;
+    id: number;
+  } | null>(null);
+  const [bossLine, setBossLine] = useState(() =>
+    loopCount > 1
+      ? `第 ${loopCount} 輪了……人類，這次你躲得過我的法陣嗎？`
+      : "人類，只要這座法陣還在轉動，這個冬天就永遠不會結束！",
+  );
+
+  const [showMaroReviveCutscene, setShowMaroReviveCutscene] = useState(false);
+
+  const canMaroReviveRef = useRef(canMaroRevive);
+  const reviveResumeRef = useRef<(() => void) | null>(null);
+  const onVictoryRef = useRef(onVictory);
+  const onDefeatRef = useRef(onDefeat);
+  const decoyTriggerRef = useRef<(() => void) | null>(null);
+  const sigilShatterHandlerRef = useRef<((id: number) => void) | null>(null);
+
+  useEffect(() => {
+    canMaroReviveRef.current = canMaroRevive;
+    onVictoryRef.current = onVictory;
+    onDefeatRef.current = onDefeat;
+  }, [canMaroRevive, onVictory, onDefeat]);
+
+  const inIntro = introIndex < PRE_BATTLE_DIALOGUES.length;
+  const currentIntro = inIntro ? PRE_BATTLE_DIALOGUES[introIndex] : null;
+  const isControlLocked = Boolean(inIntro && currentIntro?.mood === "dark");
+
+  const advanceIntro = () => {
+    if (!inIntro || isControlLocked) return;
+    audioEngine.playWoodTap();
+    setIntroIndex((prev) => prev + 1);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const makeCutoutUrl = (
+      src: string,
+      key: "happy" | "dark" | "reach" | "maroSmile",
+    ) => {
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled) return;
+        const cutout = cutoutCornerBackground(img);
+        if (cutout) {
+          setIntroSprites((prev) => ({ ...prev, [key]: cutout.toDataURL() }));
+        }
+      };
+      img.src = src;
+    };
+    makeCutoutUrl(SCENE_ASSETS.bossHappy, "happy");
+    makeCutoutUrl(SCENE_ASSETS.bossDark, "dark");
+    makeCutoutUrl(SCENE_ASSETS.bossReach, "reach");
+    makeCutoutUrl(SCENE_ASSETS.maroWarmSmile, "maroSmile");
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!inIntro) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isControlLocked) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        e.stopPropagation();
+        audioEngine.playWoodTap();
+        setIntroIndex((prev) => prev + 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [inIntro, isControlLocked]);
+
+  useEffect(() => {
+    if (!isControlLocked) {
+      setForceStage("idle");
+      return;
+    }
+    const shatterTimer = window.setTimeout(() => {
+      setForceStage("shattering");
+      audioEngine.playDoorSlam();
+    }, 2900);
+    const reachTimer = window.setTimeout(() => {
+      setForceStage("reaching");
+    }, 3650);
+    const pressTimer = window.setTimeout(() => {
+      setForceStage("pressed");
+      audioEngine.playDoorSlam();
+    }, 4450);
+    const battleTimer = window.setTimeout(() => {
+      setIntroIndex(PRE_BATTLE_DIALOGUES.length);
+    }, 5250);
+    return () => {
+      window.clearTimeout(shatterTimer);
+      window.clearTimeout(reachTimer);
+      window.clearTimeout(pressTimer);
+      window.clearTimeout(battleTimer);
+    };
+  }, [isControlLocked]);
+
+  useEffect(() => {
+    if (inIntro) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    canvas.width = LOGICAL_W;
+    canvas.height = LOGICAL_H;
+
+    // Preload images for canvas rendering
+    const loadImg = (src: string) => {
+      const img = new Image();
+      img.src = src;
+      return img;
+    };
+    const bgCave = loadImg(SCENE_ASSETS.cave);
+    const bgCaveShattered = loadImg(SCENE_ASSETS.caveShattered);
+    const imgBoss1 = loadImg(SCENE_ASSETS.bossPhase1);
+    const imgBoss2 = loadImg(SCENE_ASSETS.bossPhase2);
+    const imgSigil = loadImg(SCENE_ASSETS.bossSigil);
+    let boss1Cutout: HTMLCanvasElement | null = null;
+    let boss2Cutout: HTMLCanvasElement | null = null;
+    let sigilCutout: HTMLCanvasElement | null = null;
+    const initCutout = (
+      img: HTMLImageElement,
+      assign: (c: HTMLCanvasElement | null) => void,
+    ) => {
+      if (img.complete && img.naturalWidth > 0) {
+        assign(cutoutCornerBackground(img));
+      } else {
+        img.onload = () => assign(cutoutCornerBackground(img));
+      }
+    };
+    initCutout(imgBoss1, (c) => {
+      boss1Cutout = c;
+    });
+    initCutout(imgBoss2, (c) => {
+      boss2Cutout = c;
+    });
+    initCutout(imgSigil, (c) => {
+      sigilCutout = c;
+    });
+
+    // Mutable 60fps simulation state
+    let settled = false;
+    let maroReviveUsed = false;
+    let revivePaused = false;
+    let currentPhase: 1 | 2 = 1;
+    let pHp = MAX_PLAYER_HP;
+    let bHp = MAX_BOSS_HP;
+
+    let px = 0;
+    let pz = 0.34;
+    let pFacing = 1;
+    let pWalkPhase = 0;
+    let pInvuln = 0;
+    let slowTimer = 0;
+    let dashTimer = 0;
+    let dashCooldown = 0;
+    let dashVx = 0;
+    let dashVz = 0;
+
+    let aimX = LOGICAL_W / 2;
+    let aimY = 180;
+    let mouseDown = false;
+    let fireCooldown = 0;
+
+    let bossHitFlash = 0;
+    let bossShake = 0;
+    let skillCooldown = 0.45;
+    let isCastingSkill = false;
+    let cutinTimer: number | null = null;
+    let activeSigils: RandomSigilTarget[] = [];
+    let sigilCountdown = 0;
+
+    const keys = new Set<string>();
+    const bolts: PlayerBolt[] = [];
+    const hazards: HazardZone[] = [];
+    const bombs: MushroomBomb[] = [];
+    const sparks: HitSpark[] = [];
+    const ghosts: DashGhost[] = [];
+
+    const handlePlayerDeath = (reason: string) => {
+      if (canMaroReviveRef.current && !maroReviveUsed) {
+        maroReviveUsed = true;
+        revivePaused = true;
+        hazards.length = 0;
+        bombs.length = 0;
+        bolts.length = 0;
+        activeSigils = [];
+        sigilCountdown = 0;
+        mouseDown = false;
+        keys.clear();
+        isCastingSkill = false;
+        if (cutinTimer !== null) {
+          window.clearTimeout(cutinTimer);
+          cutinTimer = null;
+        }
+        setActiveCutin(null);
+        setShowDecoy(false);
+        setRandomSigils([]);
+        setSigilTimeLeft(0);
+        setShowMaroReviveCutscene(true);
+        return;
+      }
+      settled = true;
+      onDefeatRef.current(reason);
+    };
+
+    reviveResumeRef.current = () => {
+      pHp = MAX_PLAYER_HP;
+      pInvuln = 2.2;
+      slowTimer = 0;
+      setPlayerHp(MAX_PLAYER_HP);
+      setSlowSecondsLeft(0);
+      setBossLine("馬許：「……馬羅？！為什麼連你也要幫這個人類？！」");
+      audioEngine.playFindChime(4);
+      revivePaused = false;
+    };
+
+    const damagePlayer = (reason: string) => {
+      if (settled || revivePaused || pInvuln > 0) return;
+      audioEngine.playStumble();
+      pHp = Math.max(0, pHp - 1);
+      pInvuln = 0.75;
+      setPlayerHp(pHp);
+
+      const { sx, sy } = project25D(px, pz);
+      for (let i = 0; i < 14; i += 1) {
+        sparks.push({
+          sx,
+          sy: sy - 24,
+          vx: (Math.random() - 0.5) * 260,
+          vy: (Math.random() - 0.5) * 240,
+          life: 0.45,
+          color: "#ff5c5c",
+        });
+      }
+
+      if (pHp <= 0) {
+        handlePlayerDeath(reason);
+      }
+    };
+
+    decoyTriggerRef.current = () => {
+      pInvuln = 0;
+      setBossLine("「哈哈，你真的以為按『重置』就能逃出這個冬天嗎？」");
+      damagePlayer("你點下了假冒的重置按鈕，反被法陣拖入無盡輪迴。");
+    };
+
+    const showSkillCutin = (kind: BossSkillKind, durationMs = 1550) => {
+      isCastingSkill = true;
+      setActiveCutin({ kind, id: Date.now() + Math.random() });
+      if (cutinTimer !== null) window.clearTimeout(cutinTimer);
+      cutinTimer = window.setTimeout(() => {
+        isCastingSkill = false;
+        setActiveCutin(null);
+      }, durationMs);
+    };
+
+    const castPhase1Orbs = () => {
+      // Phase 1: intense 2.5D frost barrage
+      setBossLine("「別想再往前一步——留在這個冬天裡！」");
+      for (let i = 0; i < 7; i += 1) {
+        const nearPlayer = i < 3;
+        const tx = nearPlayer
+          ? Math.max(-0.88, Math.min(0.88, px + (Math.random() - 0.5) * 0.4))
+          : (Math.random() - 0.5) * 1.68;
+        const tz = nearPlayer
+          ? Math.max(0.18, Math.min(0.88, pz + (Math.random() - 0.5) * 0.24))
+          : 0.2 + Math.random() * 0.7;
+        hazards.push({
+          id: Math.random(),
+          kind: "circle",
+          isFrost: true,
+          x: tx,
+          z: tz,
+          rx: 0.22,
+          rz: 0.14,
+          warnTimer: 0.62,
+          warnDuration: 0.62,
+          activeTimer: 0.28,
+          hitPlayer: false,
+        });
+        bombs.push({
+          startX: 0,
+          startZ: 1.0,
+          targetX: tx,
+          targetZ: tz,
+          elapsed: 0,
+          duration: 0.62,
+        });
+      }
+    };
+
+    sigilShatterHandlerRef.current = (id: number) => {
+      if (settled || activeSigils.length === 0) return;
+      audioEngine.playDoorPush();
+      activeSigils = activeSigils.filter((s) => s.id !== id);
+      setRandomSigils([...activeSigils]);
+
+      if (activeSigils.length === 0) {
+        sigilCountdown = 0;
+        setSigilTimeLeft(0);
+        audioEngine.playDoorSlam();
+        bHp = Math.max(0, bHp - 12);
+        bossHitFlash = 0.22;
+        bossShake = 0.25;
+        setBossHp(bHp);
+        setBossLine("「什麼？！你竟然這麼快就破開了四方封印陣……」");
+        if (bHp <= 0) {
+          settled = true;
+          onVictoryRef.current();
+        }
+      }
+    };
+
+    const spawnFourRandomSigils = () => {
+      const next: RandomSigilTarget[] = [];
+      let attempts = 0;
+      while (next.length < 4 && attempts < 60) {
+        attempts += 1;
+        const leftPct = 15 + Math.random() * 70;
+        const topPct = 20 + Math.random() * 58;
+        const tooClose = next.some(
+          (s) => Math.hypot(s.leftPct - leftPct, s.topPct - topPct) < 22,
+        );
+        if (!tooClose) {
+          next.push({ id: Date.now() + attempts + Math.random(), leftPct, topPct });
+        }
+      }
+      activeSigils = next;
+      sigilCountdown = 4.8;
+      setRandomSigils(next);
+      setSigilTimeLeft(4.8);
+    };
+
+    const castBossSkill = () => {
+      if (currentPhase === 1) {
+        castPhase1Orbs();
+        return;
+      }
+      const pool: BossSkillKind[] =
+        activeSigils.length > 0
+          ? ["slash", "mushroom", "beam", "roar"]
+          : ["slash", "mushroom", "beam", "roar", "sigils"];
+      const kind = pool[Math.floor(Math.random() * pool.length)] ?? "slash";
+      showSkillCutin(kind, 1650);
+      audioEngine.playDoorMonsterOpen();
+
+      if (kind === "slash") {
+        setBossLine("「看你往哪裡躲——寒冰裂地斬！」");
+        const laneCenters = [-0.62, 0, 0.62];
+        const safeIdx = Math.floor(Math.random() * laneCenters.length);
+        laneCenters.forEach((cx, idx) => {
+          if (idx === safeIdx) return;
+          hazards.push({
+            id: Math.random(),
+            kind: "lane",
+            isFrost: true,
+            x: cx,
+            z: 0.58,
+            rx: 0.35,
+            rz: 0.46,
+            warnTimer: 0.55,
+            warnDuration: 0.55,
+            activeTimer: 0.45,
+            hitPlayer: false,
+          });
+        });
+      } else if (kind === "mushroom") {
+        setBossLine("「嚐嚐我親手種出來的蘑菇吧，人類！」");
+        const count = 12;
+        for (let i = 0; i < count; i += 1) {
+          const nearPlayer = i < 6;
+          const tx = nearPlayer
+            ? Math.max(-0.88, Math.min(0.88, px + (Math.random() - 0.5) * 0.48))
+            : (Math.random() - 0.5) * 1.7;
+          const tz = nearPlayer
+            ? Math.max(0.18, Math.min(0.92, pz + (Math.random() - 0.5) * 0.3))
+            : 0.2 + Math.random() * 0.72;
+          hazards.push({
+            id: Math.random(),
+            kind: "circle",
+            isFrost: false,
+            x: tx,
+            z: tz,
+            rx: 0.23,
+            rz: 0.14,
+            warnTimer: 0.68,
+            warnDuration: 0.68,
+            activeTimer: 0.28,
+            hitPlayer: false,
+          });
+          bombs.push({
+            startX: (Math.random() - 0.5) * 0.2,
+            startZ: 1.02,
+            targetX: tx,
+            targetZ: tz,
+            elapsed: 0,
+            duration: 0.68,
+          });
+        }
+      } else if (kind === "beam") {
+        setBossLine("「不要再掙扎了——雙重極光永冬吐息！」");
+        const targetX = Math.max(-0.65, Math.min(0.65, px));
+        const secondX = targetX >= 0 ? targetX - 0.72 : targetX + 0.72;
+        for (const bx of [targetX, secondX]) {
+          hazards.push({
+            id: Math.random(),
+            kind: "beam",
+            isFrost: true,
+            x: bx,
+            z: 0.58,
+            rx: 0.34,
+            rz: 0.48,
+            warnTimer: 0.58,
+            warnDuration: 0.58,
+            activeTimer: 0.65,
+            hitPlayer: false,
+          });
+        }
+      } else if (kind === "sigils") {
+        setBossLine("「四方輪迴封印！在時間結束前擊破它們，否則意志減半！」");
+        spawnFourRandomSigils();
+      } else {
+        setBossLine("「這座法陣絕不允許你關掉！」");
+        for (let i = 0; i < 11; i += 1) {
+          const nearPlayer = i < 5;
+          hazards.push({
+            id: Math.random(),
+            kind: "circle",
+            isFrost: false,
+            x: nearPlayer
+              ? Math.max(-0.88, Math.min(0.88, px + (Math.random() - 0.5) * 0.46))
+              : (Math.random() - 0.5) * 1.7,
+            z: nearPlayer
+              ? Math.max(0.18, Math.min(0.9, pz + (Math.random() - 0.5) * 0.28))
+              : 0.2 + Math.random() * 0.72,
+            rx: 0.24,
+            rz: 0.14,
+            warnTimer: 0.68,
+            warnDuration: 0.68,
+            activeTimer: 0.4,
+            hitPlayer: false,
+          });
+        }
+        setShowDecoy(true);
+        window.setTimeout(() => setShowDecoy(false), 2500);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const code = e.code;
+      if (
+        [
+          "KeyW",
+          "KeyA",
+          "KeyS",
+          "KeyD",
+          "ArrowUp",
+          "ArrowDown",
+          "ArrowLeft",
+          "ArrowRight",
+          "Space",
+          "ShiftLeft",
+          "ShiftRight",
+        ].includes(code)
+      ) {
+        e.preventDefault();
+      }
+      keys.add(code);
+
+      if (
+        (code === "Space" || code === "ShiftLeft" || code === "ShiftRight") &&
+        dashCooldown <= 0 &&
+        dashTimer <= 0
+      ) {
+        let dx = 0;
+        let dz = 0;
+        if (keys.has("KeyA") || keys.has("ArrowLeft")) dx -= 1;
+        if (keys.has("KeyD") || keys.has("ArrowRight")) dx += 1;
+        if (keys.has("KeyW") || keys.has("ArrowUp")) dz += 1;
+        if (keys.has("KeyS") || keys.has("ArrowDown")) dz -= 1;
+        if (dx === 0 && dz === 0) dx = pFacing;
+        const len = Math.hypot(dx, dz) || 1;
+        dashVx = (dx / len) * 3.2;
+        dashVz = (dz / len) * 2.1;
+        dashTimer = 0.2;
+        dashCooldown = 1.05;
+        pInvuln = Math.max(pInvuln, 0.3);
+        audioEngine.playJump();
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      keys.delete(e.code);
+    };
+
+    const updateAim = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      aimX = ((clientX - rect.left) / rect.width) * LOGICAL_W;
+      aimY = ((clientY - rect.top) / rect.height) * LOGICAL_H;
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      updateAim(e.clientX, e.clientY);
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      updateAim(e.clientX, e.clientY);
+      mouseDown = true;
+    };
+
+    const handlePointerUp = () => {
+      mouseDown = false;
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    canvas.addEventListener("pointermove", handlePointerMove);
+    canvas.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("pointerup", handlePointerUp);
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      if (settled) return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const t = now / 1000;
+
+      if (revivePaused) {
+        rafId = window.requestAnimationFrame(step);
+        return;
+      }
+
+      // 1. Player movement & dash
+      if (pInvuln > 0) pInvuln = Math.max(0, pInvuln - dt);
+      if (slowTimer > 0) {
+        slowTimer = Math.max(0, slowTimer - dt);
+        setSlowSecondsLeft(Math.ceil(slowTimer));
+      }
+      const speedMult = slowTimer > 0 ? FROST_SLOW_MULTIPLIER : 1;
+
+      if (dashCooldown > 0) {
+        dashCooldown = Math.max(0, dashCooldown - dt);
+        setDashReadyPct(Math.round((1 - dashCooldown / 1.05) * 100));
+      }
+
+      if (dashTimer > 0) {
+        dashTimer -= dt;
+        px += dashVx * speedMult * dt;
+        pz += dashVz * speedMult * dt;
+        ghosts.push({ x: px, z: pz, life: 0.22 });
+      } else {
+        let mx = 0;
+        let mz = 0;
+        if (keys.has("KeyA") || keys.has("ArrowLeft")) mx -= 1;
+        if (keys.has("KeyD") || keys.has("ArrowRight")) mx += 1;
+        if (keys.has("KeyW") || keys.has("ArrowUp")) mz += 1;
+        if (keys.has("KeyS") || keys.has("ArrowDown")) mz -= 1;
+        if (mx !== 0 || mz !== 0) {
+          const len = Math.hypot(mx, mz);
+          px += (mx / len) * 1.25 * speedMult * dt;
+          pz += (mz / len) * 0.85 * speedMult * dt;
+          if (mx !== 0) pFacing = mx > 0 ? 1 : -1;
+          pWalkPhase += dt * 12 * speedMult;
+        }
+      }
+      px = Math.max(-0.92, Math.min(0.92, px));
+      pz = Math.max(0.16, Math.min(0.9, pz));
+
+      // 2. Player shooting toward Boss / aim
+      if (fireCooldown > 0) fireCooldown -= dt;
+      if (mouseDown && fireCooldown <= 0) {
+        fireCooldown = 0.17;
+        const { sx: pSx, sy: pSy } = project25D(px, pz);
+        const targetNormX = Math.max(-0.9, Math.min(0.9, (aimX - LOGICAL_W / 2) / 260));
+        const dx = targetNormX - px;
+        const dz = 1.04 - pz;
+        const len = Math.hypot(dx, dz) || 1;
+        bolts.push({
+          x: px,
+          z: pz + 0.04,
+          vx: (dx / len) * 2.4,
+          vz: (dz / len) * 2.4,
+        });
+        audioEngine.playWoodTap();
+        sparks.push({
+          sx: pSx,
+          sy: pSy - 18,
+          vx: (Math.random() - 0.5) * 60,
+          vy: -40,
+          life: 0.18,
+          color: "#f5c065",
+        });
+      }
+
+      // 3. Update player bolts & Boss hit detection
+      for (let i = bolts.length - 1; i >= 0; i -= 1) {
+        const b = bolts[i];
+        if (!b) continue;
+        b.x += b.vx * dt;
+        b.z += b.vz * dt;
+
+        // Hit Boss at z >= 0.96, |x| <= 0.38
+        if (b.z >= 0.95 && Math.abs(b.x) <= 0.42) {
+          bolts.splice(i, 1);
+          bHp = Math.max(0, bHp - 2);
+          bossHitFlash = 0.12;
+          bossShake = 0.15;
+          setBossHp(bHp);
+
+          const bossProj = project25D(b.x, 1.0);
+          for (let s = 0; s < 6; s += 1) {
+            sparks.push({
+              sx: bossProj.sx,
+              sy: bossProj.sy - 55,
+              vx: (Math.random() - 0.5) * 180,
+              vy: (Math.random() - 0.5) * 180,
+              life: 0.3,
+              color: "#ffe699",
+            });
+          }
+
+          if (currentPhase === 1 && bHp <= MAX_BOSS_HP / 2) {
+            currentPhase = 2;
+            setPhase(2);
+            audioEngine.playDoorSlam();
+            showSkillCutin("roar");
+            setBossLine(
+              "「不……別碰那座懷錶！我明明只是想讓馬羅回來——哪怕在錯誤的時間啟動法陣，我也要把你跟他的靈魂一起鎖在這個冬天！」",
+            );
+          } else if (bHp <= 0) {
+            settled = true;
+            audioEngine.playDoorSlam();
+            onVictoryRef.current();
+            return;
+          }
+          continue;
+        }
+
+        if (b.z > 1.15 || Math.abs(b.x) > 1.3) {
+          bolts.splice(i, 1);
+        }
+      }
+
+      // 4. Boss skill timer
+      skillCooldown -= dt;
+      if (skillCooldown <= 0) {
+        castBossSkill();
+        skillCooldown = currentPhase === 1 ? 1.35 : 1.15;
+      }
+
+      // 4b. Update 4-random-sigil countdown
+      if (activeSigils.length > 0) {
+        sigilCountdown -= dt;
+        setSigilTimeLeft(Math.max(0, Number(sigilCountdown.toFixed(1))));
+        if (sigilCountdown <= 0) {
+          activeSigils = [];
+          setRandomSigils([]);
+          setSigilTimeLeft(0);
+          audioEngine.playStumble();
+          pHp = pHp <= 1 ? 0 : Math.floor(pHp / 2);
+          pInvuln = 0.8;
+          setPlayerHp(pHp);
+          setBossLine("「時間到了——輪迴封印陣直接斬斷你一半的意志！」");
+          if (pHp <= 0) {
+            handlePlayerDeath(
+              "你沒能在時間內擊破四方輪迴封印陣，意志被徹底斬斷。",
+            );
+            return;
+          }
+        }
+      }
+
+      // 5. Update hazards & bombs
+      for (let i = hazards.length - 1; i >= 0; i -= 1) {
+        const h = hazards[i];
+        if (!h) continue;
+        if (h.warnTimer > 0) {
+          h.warnTimer -= dt;
+        } else {
+          h.activeTimer -= dt;
+          if (!h.hitPlayer) {
+            const hit =
+              Math.abs(px - h.x) <= h.rx && Math.abs(pz - h.z) <= h.rz;
+            if (hit) {
+              h.hitPlayer = true;
+              if (h.isFrost && pInvuln <= 0) {
+                slowTimer = FROST_SLOW_DURATION;
+                setSlowSecondsLeft(Math.ceil(FROST_SLOW_DURATION));
+              }
+              damagePlayer("你在閃避永冬法陣的攻勢時力竭倒下，成為了洞窟裡的新一具軀殼。");
+            }
+          }
+          if (h.activeTimer <= 0) {
+            hazards.splice(i, 1);
+          }
+        }
+      }
+
+      for (let i = bombs.length - 1; i >= 0; i -= 1) {
+        const m = bombs[i];
+        if (!m) continue;
+        m.elapsed += dt;
+        if (m.elapsed >= m.duration) {
+          bombs.splice(i, 1);
+        }
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i -= 1) {
+        const s = sparks[i];
+        if (!s) continue;
+        s.sx += s.vx * dt;
+        s.sy += s.vy * dt;
+        s.life -= dt;
+        if (s.life <= 0) sparks.splice(i, 1);
+      }
+
+      for (let i = ghosts.length - 1; i >= 0; i -= 1) {
+        const g = ghosts[i];
+        if (!g) continue;
+        g.life -= dt;
+        if (g.life <= 0) ghosts.splice(i, 1);
+      }
+
+      if (bossHitFlash > 0) bossHitFlash = Math.max(0, bossHitFlash - dt);
+      if (bossShake > 0) bossShake = Math.max(0, bossShake - dt);
+
+      // ==================== RENDER 2.5D SCENE ====================
+      ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+      // Background Cave
+      const bgImg = currentPhase === 1 ? bgCave : bgCaveShattered;
+      if (bgImg.complete && bgImg.naturalWidth > 0) {
+        ctx.save();
+        ctx.filter = "brightness(0.55) contrast(1.08)";
+        ctx.drawImage(bgImg, 0, 0, LOGICAL_W, LOGICAL_H);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = "#0e1320";
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+      }
+
+      // 2.5D Perspective Floor Grid
+      ctx.save();
+      const farLeft = project25D(-1, 1.0);
+      const farRight = project25D(1, 1.0);
+      const nearLeft = project25D(-1, 0.15);
+      const nearRight = project25D(1, 0.15);
+
+      ctx.fillStyle = "rgba(10, 14, 26, 0.45)";
+      ctx.beginPath();
+      ctx.moveTo(farLeft.sx, farLeft.sy);
+      ctx.lineTo(farRight.sx, farRight.sy);
+      ctx.lineTo(nearRight.sx, nearRight.sy);
+      ctx.lineTo(nearLeft.sx, nearLeft.sy);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle =
+        currentPhase === 1
+          ? "rgba(120, 195, 255, 0.22)"
+          : "rgba(255, 110, 110, 0.28)";
+      ctx.lineWidth = 1.5;
+
+      // Depth lines
+      for (let gx = -1; gx <= 1; gx += 0.5) {
+        const pFar = project25D(gx, 1.0);
+        const pNear = project25D(gx, 0.15);
+        ctx.beginPath();
+        ctx.moveTo(pFar.sx, pFar.sy);
+        ctx.lineTo(pNear.sx, pNear.sy);
+        ctx.stroke();
+      }
+      // Horizontal Z lines
+      for (const gz of [0.2, 0.4, 0.6, 0.8, 1.0]) {
+        const pL = project25D(-1, gz);
+        const pR = project25D(1, gz);
+        ctx.beginPath();
+        ctx.moveTo(pL.sx, pL.sy);
+        ctx.lineTo(pR.sx, pR.sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Ground Hazards (Warning & Active)
+      for (const h of hazards) {
+        const isWarn = h.warnTimer > 0;
+        const progress = isWarn ? 1 - h.warnTimer / h.warnDuration : 1;
+
+        if (h.kind === "lane" || h.kind === "beam") {
+          const zBack = Math.min(1.0, h.z + h.rz);
+          const zFront = Math.max(0.15, h.z - h.rz);
+          const pBL = project25D(h.x - h.rx, zBack);
+          const pBR = project25D(h.x + h.rx, zBack);
+          const pFR = project25D(h.x + h.rx, zFront);
+          const pFL = project25D(h.x - h.rx, zFront);
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(pBL.sx, pBL.sy);
+          ctx.lineTo(pBR.sx, pBR.sy);
+          ctx.lineTo(pFR.sx, pFR.sy);
+          ctx.lineTo(pFL.sx, pFL.sy);
+          ctx.closePath();
+
+          if (isWarn) {
+            ctx.fillStyle =
+              h.kind === "beam"
+                ? `rgba(56, 189, 248, ${0.15 + progress * 0.25})`
+                : `rgba(255, 80, 80, ${0.14 + progress * 0.24})`;
+            ctx.fill();
+            ctx.strokeStyle =
+              h.kind === "beam" ? "rgba(165, 243, 252, 0.8)" : "rgba(255, 110, 110, 0.85)";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle =
+              h.kind === "beam"
+                ? "rgba(165, 243, 252, 0.82)"
+                : "rgba(140, 225, 255, 0.72)";
+            ctx.fill();
+          }
+          ctx.restore();
+        } else {
+          const center = project25D(h.x, h.z);
+          const edge = project25D(h.x + h.rx, h.z);
+          const radX = Math.abs(edge.sx - center.sx);
+          const radY = radX * 0.48;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(center.sx, center.sy, radX, radY, 0, 0, Math.PI * 2);
+          ctx.fillStyle = isWarn
+            ? `rgba(255, 115, 60, ${0.16 + progress * 0.26})`
+            : "rgba(255, 75, 55, 0.78)";
+          ctx.fill();
+          ctx.strokeStyle = isWarn ? "#ffb36b" : "#ff4d4d";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          if (!isWarn) {
+            // Erupting spikes/roots
+            ctx.fillStyle = "#ff8552";
+            for (let k = -2; k <= 2; k += 1) {
+              ctx.beginPath();
+              ctx.moveTo(center.sx + k * 12 - 6, center.sy);
+              ctx.lineTo(center.sx + k * 12, center.sy - 48 * center.scale);
+              ctx.lineTo(center.sx + k * 12 + 6, center.sy);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        }
+      }
+
+      // Boss Portrait at Far Altar (z = 1.02)
+      const bossSource = currentPhase === 1 ? boss1Cutout ?? imgBoss1 : boss2Cutout ?? imgBoss2;
+      const bossRaw = currentPhase === 1 ? imgBoss1 : imgBoss2;
+      const bossBase = project25D(0, 1.02);
+      const bobY = Math.sin(t * 2.4) * 7;
+      const shakeX = bossShake > 0 ? (Math.random() - 0.5) * 14 : 0;
+
+      // Rotating ritual halo behind Boss (clipped to a clean circle)
+      const sigilSource = sigilCutout ?? imgSigil;
+      if (imgSigil.complete && imgSigil.naturalWidth > 0 && !isCastingSkill) {
+        ctx.save();
+        ctx.translate(bossBase.sx + shakeX, bossBase.sy - 125 + bobY);
+        ctx.beginPath();
+        ctx.arc(0, 0, 102, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.rotate(t * (currentPhase === 1 ? 0.35 : 0.75));
+        ctx.globalAlpha = currentPhase === 1 ? 0.6 : 0.82;
+        ctx.drawImage(sigilSource, -108, -108, 216, 216);
+        ctx.restore();
+      }
+
+      // Hide idle Boss sprite while skill animation replaces it!
+      if (bossRaw.complete && bossRaw.naturalWidth > 0 && !isCastingSkill) {
+        const drawH = currentPhase === 1 ? 235 : 260;
+        const drawW = (bossRaw.naturalWidth / bossRaw.naturalHeight) * drawH;
+        ctx.save();
+        if (bossHitFlash > 0) {
+          ctx.filter = "brightness(1.85) contrast(1.1)";
+        }
+        ctx.drawImage(
+          bossSource,
+          bossBase.sx - drawW / 2 + shakeX,
+          bossBase.sy - drawH + 10 + bobY,
+          drawW,
+          drawH,
+        );
+        ctx.restore();
+      }
+
+      // Flying Mushroom Bombs (parabolic arc)
+      for (const m of bombs) {
+        const u = Math.min(1, m.elapsed / m.duration);
+        const cx = m.startX + (m.targetX - m.startX) * u;
+        const cz = m.startZ + (m.targetZ - m.startZ) * u;
+        const p = project25D(cx, cz);
+        const arcHeight = Math.sin(u * Math.PI) * 155 * p.scale;
+
+        ctx.save();
+        ctx.fillStyle = "#ff6b35";
+        ctx.shadowColor = "#ff9f43";
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy - arcHeight, 13 * p.scale, Math.PI, 0);
+        ctx.fill();
+        ctx.fillStyle = "#fff1d0";
+        ctx.fillRect(p.sx - 4 * p.scale, p.sy - arcHeight, 8 * p.scale, 10 * p.scale);
+        ctx.restore();
+      }
+
+      // Player Bolts
+      for (const b of bolts) {
+        const p = project25D(b.x, b.z);
+        ctx.save();
+        ctx.fillStyle = "#ffe699";
+        ctx.shadowColor = "#f5c065";
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy - 20 * p.scale, 7 * p.scale, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Dash Ghosts
+      for (const g of ghosts) {
+        const p = project25D(g.x, g.z);
+        ctx.save();
+        ctx.globalAlpha = g.life * 2.2;
+        ctx.fillStyle = "#f5c065";
+        ctx.beginPath();
+        ctx.ellipse(p.sx, p.sy - 24 * p.scale, 14 * p.scale, 24 * p.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Player Character (Mini Lantern Traveler)
+      const pProj = project25D(px, pz);
+      const pScale = pProj.scale;
+      const walkBob = Math.abs(Math.sin(pWalkPhase)) * 4 * pScale;
+
+      ctx.save();
+      if (pInvuln > 0 && Math.floor(t * 16) % 2 === 0) {
+        ctx.globalAlpha = 0.42;
+      }
+      // Ground shadow (turns icy blue when slowed)
+      ctx.fillStyle =
+        slowTimer > 0 ? "rgba(80, 195, 255, 0.52)" : "rgba(0, 0, 0, 0.48)";
+      ctx.beginPath();
+      ctx.ellipse(pProj.sx, pProj.sy, 20 * pScale, 8 * pScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Coat body
+      ctx.fillStyle = "#7a6f4d";
+      ctx.beginPath();
+      ctx.roundRect(
+        pProj.sx - 13 * pScale,
+        pProj.sy - 42 * pScale - walkBob,
+        26 * pScale,
+        28 * pScale,
+        6 * pScale,
+      );
+      ctx.fill();
+      ctx.strokeStyle = "#2d2418";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Head
+      ctx.fillStyle = "#f3d6be";
+      ctx.beginPath();
+      ctx.arc(pProj.sx, pProj.sy - 52 * pScale - walkBob, 12 * pScale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Hair
+      ctx.fillStyle = "#6e472b";
+      ctx.beginPath();
+      ctx.arc(pProj.sx, pProj.sy - 55 * pScale - walkBob, 12.5 * pScale, Math.PI, 0);
+      ctx.fill();
+
+      // Glowing Lantern in hand
+      const lx = pProj.sx + pFacing * 19 * pScale;
+      const ly = pProj.sy - 28 * pScale - walkBob;
+      ctx.fillStyle = "#ffd166";
+      ctx.shadowColor = "#f5c065";
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 6 * pScale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Hit Sparks
+      for (const s of sparks) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, s.life * 2.5);
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.sx, s.sy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Mouse Aim Reticle
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 224, 140, 0.85)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(aimX, aimY, 13, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(aimX, aimY, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffe699";
+      ctx.fill();
+      ctx.restore();
+
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (cutinTimer !== null) window.clearTimeout(cutinTimer);
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+      canvas.removeEventListener("pointermove", handlePointerMove);
+      canvas.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, [inIntro]);
+
+  const cutinMeta = activeCutin ? BOSS_SKILL_META[activeCutin.kind] : null;
+  const showBossHud = !inIntro || currentIntro?.mood === "dark";
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="最終 Boss 戰：2.5D 破除永冬法陣"
+      className="fixed inset-0 z-[68] flex items-center justify-center bg-[#060912]/95 p-2 backdrop-blur-sm sm:p-4"
+    >
+      <div className="relative flex w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[#7a4b4b]/60 bg-[#0d111a] shadow-[0_0_80px_rgba(0,0,0,0.9)]">
+        {/* Top Battle HUD (revealed after the Mushroom Spirit changes face) */}
+        {showBossHud && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#151b2b] px-4 py-2.5 text-parchment">
+            <div className="flex items-center gap-3">
+              <span className="font-(--font-serif-story) text-sm font-bold text-[#ff9b85] sm:text-base">
+                {phase === 1
+                  ? "階段一：馬許（法陣守護）"
+                  : "階段二：永冬執念・暴走"}
+              </span>
+              <span className="text-xs text-white/85">
+                意志：{"♥".repeat(playerHp)}
+                {"♡".repeat(Math.max(0, MAX_PLAYER_HP - playerHp))}
+              </span>
+              <span className="text-xs text-amber-glow/85">
+                閃避：{dashReadyPct >= 100 ? "就緒 (Space)" : `${dashReadyPct}%`}
+              </span>
+              {slowSecondsLeft > 0 && (
+                <span className="rounded-full border border-[#67e8f9]/60 bg-[#083344]/85 px-2 py-0.5 text-[11px] font-bold text-[#a5f3fc]">
+                  ❄ 緩速 -35% ({slowSecondsLeft}s)
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-[#ff9b85]">
+                  BOSS HP ({bossHp}/{MAX_BOSS_HP})
+                </span>
+                <div className="h-3 w-36 overflow-hidden rounded-full border border-white/15 bg-[#2a1216] sm:w-52">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#b91c1c] to-[#f59e0b] transition-[width] duration-75"
+                    style={{ width: `${(bossHp / MAX_BOSS_HP) * 100}%` }}
+                  />
+                </div>
+              </div>
+              <span className="rounded bg-white/10 px-2 py-0.5 font-mono text-xs text-amber-glow">
+                LOOP #{loopCount}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* 2.5D Arena Canvas */}
+        <div
+          className={`relative aspect-[4/3] max-h-[82vh] w-full select-none overflow-hidden ${
+            inIntro ? "" : "cursor-crosshair"
+          }`}
+        >
+          <canvas
+            ref={canvasRef}
+            className={`block size-full ${inIntro ? "invisible" : ""}`}
+          />
+
+          {/* Pre-Battle Story Dialogue Overlay */}
+          {inIntro && currentIntro && (
+            <div className="absolute inset-0 z-30 flex flex-col justify-end overflow-hidden bg-[#090d16]">
+              <img
+                src={SCENE_ASSETS.cave}
+                alt="永冬祭壇洞窟"
+                draggable={false}
+                className={`absolute inset-0 size-full object-cover transition-all duration-700 ${
+                  currentIntro.mood === "dark"
+                    ? "scale-105 brightness-50 saturate-150"
+                    : "brightness-85"
+                }`}
+              />
+              <div
+                className={`pointer-events-none absolute inset-0 transition-colors duration-500 ${
+                  currentIntro.mood === "dark"
+                    ? "bg-[radial-gradient(circle_at_center,rgba(120,10,10,0.22)_0%,rgba(6,4,10,0.82)_80%)]"
+                    : "bg-gradient-to-t from-[#090d16]/90 via-transparent to-[#090d16]/35"
+                }`}
+              />
+
+              {/* Mushroom Spirit Sprite */}
+              <div
+                className={`pointer-events-none relative flex flex-1 items-center justify-center pt-4 ${
+                  forceStage !== "idle" ? "z-30" : "z-10"
+                }`}
+              >
+                {(() => {
+                  const spriteSrc =
+                    forceStage !== "idle"
+                      ? introSprites.reach
+                      : currentIntro.mood === "dark"
+                        ? introSprites.dark
+                        : introSprites.happy;
+                  if (!spriteSrc) return null;
+                  return (
+                    <img
+                      key={forceStage !== "idle" ? "reach" : currentIntro.mood}
+                      src={spriteSrc}
+                      alt={
+                        forceStage !== "idle"
+                          ? "伸手強行按下進入戰鬥按鈕的馬許"
+                          : currentIntro.mood === "dark"
+                            ? "神情驟變的馬許"
+                            : "微笑說話的馬許"
+                      }
+                      draggable={false}
+                      className={`relative z-10 max-h-[54vh] w-auto object-contain transition-all duration-500 ease-out ${
+                        forceStage === "pressed"
+                          ? "translate-x-12 translate-y-24 scale-125 drop-shadow-[0_0_38px_rgba(220,38,38,0.75)]"
+                          : forceStage === "reaching"
+                            ? "translate-x-10 translate-y-20 scale-120 drop-shadow-[0_0_34px_rgba(220,38,38,0.65)]"
+                            : forceStage === "shattering"
+                              ? "-translate-x-4 translate-y-20 scale-120 drop-shadow-[0_0_36px_rgba(239,68,68,0.75)]"
+                              : currentIntro.mood === "dark"
+                                ? "scale-105 drop-shadow-[0_0_32px_rgba(220,38,38,0.55)]"
+                                : "drop-shadow-[0_12px_28px_rgba(0,0,0,0.65)]"
+                      }`}
+                    />
+                  );
+                })()}
+              </div>
+
+              {/* Dialogue Box */}
+              <div
+                className={`relative z-20 mx-auto mb-4 w-[calc(100%-2rem)] max-w-3xl rounded-2xl border border-[#e7cfa3]/35 bg-[#120e14]/92 p-4 shadow-[0_12px_40px_rgba(0,0,0,0.8)] backdrop-blur-md sm:mb-6 sm:p-5 ${
+                  forceStage === "shattering"
+                    ? "border-[#ef4444]/80 shadow-[0_0_45px_rgba(239,68,68,0.45)] animate-[dialogue-jolt_340ms_ease-out]"
+                    : ""
+                }`}
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <span
+                    className={`rounded-full border px-3 py-0.5 text-xs font-bold tracking-wider ${
+                      currentIntro.mood === "dark"
+                        ? "border-[#f87171]/60 bg-[#450a0a]/80 text-[#fca5a5]"
+                        : "border-amber-glow/45 bg-amber-glow/15 text-amber-glow"
+                    }`}
+                  >
+                    馬許
+                  </span>
+                  <span className="font-mono text-[11px] text-white/45">
+                    {introIndex + 1} / {PRE_BATTLE_DIALOGUES.length}
+                  </span>
+                </div>
+
+                <p
+                  className={`min-h-[3.25rem] font-(--font-serif-story) text-base leading-relaxed sm:text-lg ${
+                    currentIntro.mood === "dark"
+                      ? "font-bold tracking-widest text-[#ff6b6b]"
+                      : "text-parchment"
+                  }`}
+                >
+                  {forceStage === "shattering"
+                    ? "「想逃去哪裡？」"
+                    : forceStage === "reaching" || forceStage === "pressed"
+                      ? "「讓這場審判開始吧。」"
+                      : currentIntro.text}
+                </p>
+
+                <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+                  {/* Escape Button (appears on final dark stage, then slashed & shattered into pieces) */}
+                  {isControlLocked && (
+                    <div className="relative flex items-center justify-center">
+                      {forceStage === "idle" ? (
+                        <button
+                          type="button"
+                          onClick={(e) => e.preventDefault()}
+                          className="pointer-events-none rounded-xl border border-[#f87171]/55 bg-[#7f1d1d]/85 px-4 py-1.5 text-xs font-semibold text-[#fee2e2] sm:text-sm"
+                        >
+                          逃離
+                        </button>
+                      ) : (
+                        <div className="relative flex h-8 w-20 items-center justify-center">
+                          {/* Diagonal glowing slash */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-1/2 top-1/2 z-30 h-[3px] w-28 rounded-full bg-white shadow-[0_0_14px_3px_#ef4444,0_0_28px_#dc2626] animate-[slash-cut_450ms_ease-out_forwards]"
+                          />
+
+                          {/* Flying left & right button shards */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-1 top-0 z-20 rounded-l-xl border border-[#f87171]/80 bg-[#991b1b] px-2 py-1 text-xs font-bold text-[#fee2e2] shadow-[0_0_12px_rgba(239,68,68,0.8)] animate-[shard-left_680ms_ease-out_forwards] sm:text-sm"
+                          >
+                            逃
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-1 top-0 z-20 rounded-r-xl border border-[#f87171]/80 bg-[#991b1b] px-2 py-1 text-xs font-bold text-[#fee2e2] shadow-[0_0_12px_rgba(239,68,68,0.8)] animate-[shard-right_680ms_ease-out_forwards] sm:text-sm"
+                          >
+                            離
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isControlLocked}
+                    onClick={advanceIntro}
+                    className={`rounded-xl border px-4 py-1.5 text-xs font-semibold transition-all duration-150 sm:text-sm ${
+                      forceStage === "pressed"
+                        ? "pointer-events-none scale-90 border-[#ff5252] bg-[#dc2626] text-white shadow-[0_0_26px_rgba(255,60,60,0.9)] ring-2 ring-[#fca5a5]"
+                        : isControlLocked
+                          ? "pointer-events-none border-[#f87171]/55 bg-[#7f1d1d]/85 text-[#fee2e2]"
+                          : "cursor-pointer border-amber-glow/55 bg-amber-glow/20 text-[#ffe5a3] hover:bg-amber-glow/30"
+                    }`}
+                  >
+                    {isControlLocked ? "進入戰鬥 ▶" : "下一步 ▶"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Skill Animation (replaces Boss sprite directly over the altar in Phase 2!) */}
+          {activeCutin && cutinMeta && (
+            <div
+              style={{ left: "50%", top: "30%" }}
+              className="pointer-events-none absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+            >
+              <div className="relative flex items-center justify-center rounded-full bg-[radial-gradient(circle,rgba(5,5,10,0.92)_42%,rgba(5,5,10,0.55)_68%,transparent_100%)] p-2">
+                <img
+                  key={`${activeCutin.kind}-${activeCutin.id}`}
+                  src={cutinMeta.src}
+                  alt={cutinMeta.label}
+                  draggable={false}
+                  className="h-56 w-auto object-contain mix-blend-screen [mask-image:radial-gradient(ellipse_at_center,black_65%,transparent_100%)] drop-shadow-[0_0_28px_rgba(120,200,255,0.65)] sm:h-72"
+                />
+              </div>
+              <span
+                className={`mt-1 rounded-full border bg-black/85 px-3 py-0.5 text-[11px] font-bold tracking-wider shadow-lg ${cutinMeta.colorClass}`}
+              >
+                {cutinMeta.label}
+              </span>
+            </div>
+          )}
+
+          {/* Boss Dialogue Banner */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-4">
+            <div className="max-w-xl rounded-xl border border-white/15 bg-[#120b0d]/88 px-4 py-2 text-center font-(--font-serif-story) text-xs text-parchment shadow-lg sm:text-sm">
+              {bossLine}
+            </div>
+          </div>
+
+          {/* 4 Random Clickable Magic Circles Skill */}
+          {randomSigils.length > 0 && (
+            <>
+              <div
+                style={{ left: "50%", top: "7%" }}
+                className="pointer-events-none absolute z-30 -translate-x-1/2 rounded-full border border-[#facc15]/80 bg-[#1c1406]/90 px-4 py-1 text-xs font-bold text-[#fde047] shadow-[0_0_20px_rgba(250,204,21,0.45)]"
+              >
+                ⏳ 點擊擊破 4 個魔法陣（剩 {randomSigils.length} 個 ·{" "}
+                {sigilTimeLeft.toFixed(1)}s，失敗血量減半！）
+              </div>
+
+              {randomSigils.map((sigil) => (
+                <button
+                  key={sigil.id}
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    sigilShatterHandlerRef.current?.(sigil.id);
+                  }}
+                  style={{ left: `${sigil.leftPct}%`, top: `${sigil.topPct}%` }}
+                  className="group absolute z-30 -translate-x-1/2 -translate-y-1/2 cursor-pointer focus:outline-none"
+                >
+                  <img
+                    src={SCENE_ASSETS.bossSigil}
+                    alt="封印魔法陣"
+                    draggable={false}
+                    className="size-16 animate-spin rounded-full border-2 border-[#fde047] shadow-[0_0_28px_rgba(250,204,21,0.85)] transition group-hover:scale-110 group-active:scale-90 sm:size-20"
+                    style={{ animationDuration: "5s" }}
+                  />
+                </button>
+              ))}
+            </>
+          )}
+
+          {/* Maro First-Death Revival Cutscene Overlay */}
+          {showMaroReviveCutscene && (
+            <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#060c18]/92 p-6 text-center backdrop-blur-md">
+              <div className="relative mb-3 flex items-center justify-center">
+                <div
+                  aria-hidden="true"
+                  className="absolute size-48 animate-pulse rounded-full bg-[radial-gradient(circle,rgba(125,211,252,0.45)_0%,rgba(253,224,71,0.16)_52%,transparent_75%)] blur-md sm:size-60"
+                />
+                {introSprites.maroSmile && (
+                  <img
+                    src={introSprites.maroSmile}
+                    alt="微笑揮手拉起玩家的馬羅"
+                    draggable={false}
+                    className="relative z-10 max-h-44 w-auto object-contain drop-shadow-[0_0_24px_rgba(125,211,252,0.6)] sm:max-h-56"
+                  />
+                )}
+              </div>
+
+              <span className="rounded-full border border-[#7dd3fc]/50 bg-[#0f2942]/80 px-3 py-0.5 text-xs font-semibold tracking-widest text-[#7dd3fc]">
+                馬羅的救援 · 意志重燃
+              </span>
+
+              <p className="mt-4 max-w-xl font-(--font-serif-story) text-base leading-relaxed text-[#e0f2fe] sm:text-xl">
+                「別放棄……抓緊我的手。這一次，我會把你從哥哥的冬天裡拉回來！」
+              </p>
+
+              <p className="mt-2 text-xs text-[#bae6fd]/75">
+                你倒下的瞬間，一道熟悉而溫暖的靈魂力量將你從雪地裡拉了起來（意志已完全恢復）。
+              </p>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMaroReviveCutscene(false);
+                  reviveResumeRef.current?.();
+                }}
+                className="mt-6 cursor-pointer rounded-xl border border-[#7dd3fc]/70 bg-[#0284c7]/80 px-6 py-2.5 text-sm font-bold text-white shadow-[0_0_24px_rgba(56,189,248,0.5)] transition hover:bg-[#0ea5e9]"
+              >
+                握住馬羅的手・起身再戰 ▶
+              </button>
+            </div>
+          )}
+
+          {/* Phase 2 Fourth-Wall Decoy Button */}
+          {showDecoy && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowDecoy(false);
+                decoyTriggerRef.current?.();
+              }}
+              style={{ left: "50%", top: "14%" }}
+              className="absolute z-30 -translate-x-1/2 cursor-pointer rounded-xl border-2 border-[#ff5252] bg-[#2a0707]/95 px-4 py-2 text-xs font-bold text-[#ff9b85] shadow-[0_0_24px_rgba(255,60,60,0.6)] transition hover:scale-105"
+            >
+              ⚠ 系統錯誤：立刻重置輪迴（別點！）
+            </button>
+          )}
+        </div>
+
+        {/* Bottom Controls Bar */}
+        {showBossHud && (
+          <div className="flex items-center justify-between border-t border-white/10 bg-[#151b2b] px-4 py-2 text-xs text-white/75">
+            <span>
+              WASD / 方向鍵：前後左右走位　·　Space / Shift：衝刺閃避（無敵幀）　·　滑鼠左鍵：射擊攻擊 Boss
+            </span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,1888 @@
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { BossBattleModal } from "@/components/BossBattleModal";
+import { ChecklistPanel, type ScrollTab } from "@/components/ChecklistPanel";
+import { ChaseMinigame } from "@/components/ChaseMinigame";
+import { CorpsesEndingModal } from "@/components/CorpsesEndingModal";
+import { DoorStruggleOverlay } from "@/components/DoorStruggleOverlay";
+import { GoodEndingModal } from "@/components/GoodEndingModal";
+import { MaroBattleModal } from "@/components/MaroBattleModal";
+import { MaroEndingModal } from "@/components/MaroEndingModal";
+import { SewnBookModal } from "@/components/SewnBookModal";
+import {
+  BookIcon,
+  CloseIcon,
+  LanternIcon,
+  MagnifierIcon,
+  ResetIcon,
+  SearchHintIcon,
+  SettingsIcon,
+  SparkleIcon,
+  SunMoonIcon,
+  VolumeOffIcon,
+  VolumeOnIcon,
+  WindSnowIcon,
+} from "@/components/Icons";
+import { SceneStage, type LayerPulseTarget } from "@/components/SceneStage";
+import { StoryScroll } from "@/components/StoryScroll";
+import {
+  EASTER_EGGS,
+  HIDDEN_ITEMS,
+  ITEM_INTERACTIONS,
+  SCENE_ASSETS,
+  SECRET_EGGS,
+  TRUTH_CLUES,
+} from "@/data/sceneData";
+import { audioEngine } from "@/lib/audio";
+import { loadLoopMemory, markMaroBossCleared, recordLoopReset } from "@/lib/loopMemory";
+import type {
+  BurstEvent,
+  ClueId,
+  EasterEgg,
+  FishingLootItem,
+  FloatingSpeech,
+  ForestHotspot,
+  GameMode,
+  HiddenItem,
+  LoopEndingKind,
+  SceneAtmosphere,
+  SceneHotspot,
+  SceneId,
+  SecretEggId,
+  SnowMode,
+  TimeOfDay,
+} from "@/types";
+
+const BEST_TIME_KEY = "winter-hollow:best-seconds";
+const SECRET_EGGS_KEY = "winter-hollow:secret-eggs";
+
+const FOREGROUND_ITEM_IDS = new Set([
+  "grain-sacks",
+  "plaid-blanket",
+  "fallen-acorns",
+  "berry-crate",
+  "cinnamon-bucket",
+]);
+
+function formatTime(totalSeconds: number): string {
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function nextSnowMode(mode: SnowMode): SnowMode {
+  if (mode === "gentle") return "blizzard";
+  if (mode === "blizzard") return "calm";
+  return "gentle";
+}
+
+function nextTimeOfDay(time: TimeOfDay): TimeOfDay {
+  if (time === "day") return "dawn";
+  if (time === "dawn") return "dusk";
+  if (time === "dusk") return "night";
+  return "day";
+}
+
+function timeOfDayLabel(time: TimeOfDay): string {
+  if (time === "day") return "冬日白晝";
+  if (time === "dawn") return "清晨微光";
+  if (time === "dusk") return "黃昏暖陽";
+  return "靜謐雪夜";
+}
+
+function loadSecretEggIds(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(SECRET_EGGS_KEY);
+    if (!raw) return new Set();
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function loadBestSeconds(): number | null {
+  try {
+    const raw = window.localStorage.getItem(BEST_TIME_KEY);
+    if (!raw) return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function App() {
+  const [foundItemIds, setFoundItemIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [discoveredEggIds, setDiscoveredEggIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [discoveredSecretIds, setDiscoveredSecretIds] = useState<Set<string>>(
+    () => loadSecretEggIds(),
+  );
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(
+    HIDDEN_ITEMS[0]?.id ?? null,
+  );
+  const [heldItemId, setHeldItemId] = useState<string | null>(null);
+  const [unlockedClueIds, setUnlockedClueIds] = useState<Set<ClueId>>(
+    () => new Set(),
+  );
+  const [doorReinforced, setDoorReinforced] = useState(false);
+  const [gameMode, setGameMode] = useState<GameMode>("free");
+  const [hintItem, setHintItem] = useState<HiddenItem | null>(null);
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [showMarkers, setShowMarkers] = useState(true);
+  const [showProps, setShowProps] = useState(true);
+  const [magnifierOn, setMagnifierOn] = useState(false);
+  const [elfCheering, setElfCheering] = useState(false);
+  const [activeScene, setActiveScene] = useState<SceneId>("hollow");
+  const [doorOpen, setDoorOpen] = useState(false);
+  const [doorKnocking, setDoorKnocking] = useState(false);
+  const [doorMonsterOpen, setDoorMonsterOpen] = useState(false);
+  const [showNightWarning, setShowNightWarning] = useState(false);
+  const [showChecklist, setShowChecklist] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [scrollTab, setScrollTab] = useState<ScrollTab>("items");
+  const [showSettings, setShowSettings] = useState(false);
+  const [scrollCollapsed, setScrollCollapsed] = useState(false);
+
+  const [atmosphere, setAtmosphere] = useState<SceneAtmosphere>({
+    hangingLanternOn: true,
+    bedsideLanternOn: true,
+    candleLit: true,
+    snowMode: "gentle",
+    timeOfDay: "day",
+  });
+
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(0.75);
+  const [ambienceOn, setAmbienceOn] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [bestSeconds, setBestSeconds] = useState<number | null>(() =>
+    loadBestSeconds(),
+  );
+  const [showVictoryModal, setShowVictoryModal] = useState(false);
+  const [showDarkModal, setShowDarkModal] = useState(false);
+  const [showDoorStruggle, setShowDoorStruggle] = useState(false);
+  const [showChaseGame, setShowChaseGame] = useState(false);
+  const [showSewnBookModal, setShowSewnBookModal] = useState(false);
+  const [showBossBattle, setShowBossBattle] = useState(false);
+  const [showMaroBattle, setShowMaroBattle] = useState(false);
+  const [showGoodEnding, setShowGoodEnding] = useState(false);
+  const [showMaroEnding, setShowMaroEnding] = useState(false);
+  const [corpsesEndingReason, setCorpsesEndingReason] = useState<string | null>(
+    null,
+  );
+  const [caveShattered, setCaveShattered] = useState(false);
+  const [canyonUnlocked, setCanyonUnlocked] = useState(false);
+  const [canyonWoodClicks, setCanyonWoodClicks] = useState(0);
+  const [fishingMode, setFishingMode] = useState(false);
+  const [hasGraveHint, setHasGraveHint] = useState(false);
+  const [hasSnowKey, setHasSnowKey] = useState(false);
+  const [maroAwakened, setMaroAwakened] = useState(false);
+  const [caughtFishingIds, setCaughtFishingIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [loopMemory, setLoopMemory] = useState(() => loadLoopMemory());
+
+  const [speech, setSpeech] = useState<FloatingSpeech | null>(null);
+  const [burst, setBurst] = useState<BurstEvent | null>(null);
+  const [layerPulse, setLayerPulse] = useState<{
+    target: LayerPulseTarget;
+    id: number;
+  } | null>(null);
+
+  const eggLineCounterRef = useRef<Record<string, number>>({});
+  const hintTimerRef = useRef<number | null>(null);
+  const lastFindTimestampRef = useRef<number>(0);
+  const comboCountRef = useRef<number>(0);
+  const elfClickStreakRef = useRef<number>(0);
+  const elfDarkLineClicksRef = useRef<number>(0);
+  const elfDarkLineTargetRef = useRef<number>(
+    10 + Math.floor(Math.random() * 11),
+  );
+  const elfThirtyClicksRef = useRef<number>(0);
+  const mouseDarkLineClicksRef = useRef<number>(0);
+  const mouseDarkLineTargetRef = useRef<number>(
+    5 + Math.floor(Math.random() * 6),
+  );
+  const snowmanClicksRef = useRef<number>(0);
+  const elfCheerTimerRef = useRef<number | null>(null);
+  const cycleSecondsRef = useRef<number>(0);
+
+  const triggerElfCheer = useCallback((durationMs = 1500) => {
+    setElfCheering(true);
+    if (elfCheerTimerRef.current !== null) {
+      window.clearTimeout(elfCheerTimerRef.current);
+    }
+    elfCheerTimerRef.current = window.setTimeout(() => {
+      setElfCheering(false);
+    }, durationMs);
+  }, []);
+
+  const isComplete = foundItemIds.size === HIDDEN_ITEMS.length;
+  const targetItem =
+    gameMode === "targeted"
+      ? (HIDDEN_ITEMS.find((item) => !foundItemIds.has(item.id)) ?? null)
+      : null;
+  const targetItemId = targetItem?.id ?? null;
+
+  useEffect(() => {
+    if (isComplete) return;
+    const id = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isComplete]);
+
+  const showScrollSpeech = useCallback(
+    (next: Omit<FloatingSpeech, "id">) => {
+      setScrollCollapsed(false);
+      if (next.tone !== "dark") {
+        setDoorMonsterOpen(false);
+      }
+      setSpeech({ ...next, id: Date.now() + Math.random() });
+    },
+    [],
+  );
+
+  // Automatic 2-minute day/night cycle with a 15-second pre-night warning banner
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      cycleSecondsRef.current += 1;
+      const secs = cycleSecondsRef.current;
+
+      if (atmosphere.timeOfDay !== "night" && secs === 105) {
+        setShowNightWarning(true);
+      }
+
+      if (secs >= 120) {
+        cycleSecondsRef.current = 0;
+        setShowNightWarning(false);
+        setAtmosphere((prev) => {
+          const nextTime: TimeOfDay = prev.timeOfDay === "night" ? "day" : "night";
+          return { ...prev, timeOfDay: nextTime };
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [atmosphere.timeOfDay]);
+
+  // Nighttime outdoor door knock event
+  useEffect(() => {
+    if (atmosphere.timeOfDay !== "night") {
+      setDoorKnocking(false);
+      setDoorMonsterOpen(false);
+      setShowDoorStruggle(false);
+      return;
+    }
+    setDoorOpen(false);
+    if (doorMonsterOpen) return;
+
+    const triggerKnock = () => {
+      setDoorKnocking(true);
+      audioEngine.playDoorKnock();
+      showScrollSpeech({
+        x: 35.5,
+        y: 43,
+        title: "屋外傳來聲響",
+        text: "叩、叩、叩……這麼晚了，門外好像有誰在敲門？點點圓窗木門看看吧。",
+        tone: "hint",
+      });
+    };
+
+    const firstTimer = window.setTimeout(triggerKnock, 14_000);
+    const repeatTimer = window.setInterval(triggerKnock, 38_000);
+    return () => {
+      window.clearTimeout(firstTimer);
+      window.clearInterval(repeatTimer);
+    };
+  }, [atmosphere.timeOfDay, doorMonsterOpen, showScrollSpeech]);
+
+  // Transition to door-closing struggle 0.65s after opening the door to the monster
+  useEffect(() => {
+    if (!doorMonsterOpen || atmosphere.timeOfDay !== "night") return;
+    const timer = window.setTimeout(() => {
+      setShowDoorStruggle(true);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [atmosphere.timeOfDay, doorMonsterOpen]);
+
+  const triggerBurst = useCallback(
+    (x: number, y: number, kind: BurstEvent["kind"]) => {
+      setBurst({ id: Date.now() + Math.random(), x, y, kind });
+    },
+    [],
+  );
+
+  const triggerLayerPulse = useCallback((target: LayerPulseTarget) => {
+    setLayerPulse({ target, id: Date.now() + Math.random() });
+  }, []);
+
+  const unlockTruthClue = useCallback((clueId: ClueId) => {
+    setUnlockedClueIds((prev) => {
+      if (prev.has(clueId)) return prev;
+      const next = new Set(prev);
+      next.add(clueId);
+      return next;
+    });
+  }, []);
+
+  const handleToggleHoldItem = useCallback(
+    (item: HiddenItem) => {
+      if (!foundItemIds.has(item.id)) return;
+      audioEngine.playWoodTap();
+      setHeldItemId((prev) => (prev === item.id ? null : item.id));
+    },
+    [foundItemIds],
+  );
+
+  const unlockSecretEgg = useCallback((secretId: SecretEggId) => {
+      setDiscoveredSecretIds((prev) => {
+        if (prev.has(secretId)) return prev;
+        const next = new Set(prev);
+        next.add(secretId);
+        try {
+          window.localStorage.setItem(
+            SECRET_EGGS_KEY,
+            JSON.stringify(Array.from(next)),
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleFindItem = useCallback(
+    (item: HiddenItem) => {
+      if (!showProps) return;
+
+      if (gameMode === "targeted" && targetItem && item.id !== targetItem.id) {
+        audioEngine.playWoodTap();
+        triggerBurst(item.x, item.y, "miss");
+        showScrollSpeech({
+          x: item.x,
+          y: item.y,
+          title: `點名尋寶提示`,
+          text: `這是「${item.name}」喔！現在先幫我找找「${targetItem.name}」吧。`,
+          tone: "hint",
+        });
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastFindTimestampRef.current <= 8000) {
+        comboCountRef.current += 1;
+      } else {
+        comboCountRef.current = 1;
+      }
+      lastFindTimestampRef.current = now;
+      const currentCombo = comboCountRef.current;
+
+      setFoundItemIds((prev) => {
+        if (prev.has(item.id)) return prev;
+        const next = new Set(prev);
+        next.add(item.id);
+
+        if (next.size === HIDDEN_ITEMS.length) {
+          audioEngine.playCompleteFanfare();
+          setShowVictoryModal(true);
+          setBestSeconds((prevBest) => {
+            const updated =
+              prevBest === null
+                ? elapsedSeconds
+                : Math.min(prevBest, elapsedSeconds);
+            try {
+              window.localStorage.setItem(BEST_TIME_KEY, String(updated));
+            } catch {
+              // ignore storage quota / privacy mode errors
+            }
+            return updated;
+          });
+        } else {
+          audioEngine.playFindChime(next.size);
+        }
+
+        const remaining = HIDDEN_ITEMS.find(
+          (candidate) => !next.has(candidate.id),
+        );
+        setSelectedItemId(remaining?.id ?? item.id);
+        return next;
+      });
+
+      setHintItem((current) => (current?.id === item.id ? null : current));
+      triggerBurst(item.x, item.y, currentCombo >= 2 ? "combo" : "find");
+      triggerElfCheer(1500);
+      triggerLayerPulse(
+        FOREGROUND_ITEM_IDS.has(item.id) ? "foreground" : "shelves",
+      );
+      showScrollSpeech({
+        x: item.x,
+        y: item.y,
+        title:
+          currentCombo >= 2
+            ? `連續尋獲 x${currentCombo}！${item.name}`
+            : `找到了！${item.name}`,
+        text: item.story,
+        tone: "find",
+      });
+    },
+    [
+      elapsedSeconds,
+      gameMode,
+      showProps,
+      showScrollSpeech,
+      targetItem,
+      triggerBurst,
+      triggerLayerPulse,
+    ],
+  );
+
+  const handleInspectFoundItem = useCallback(
+    (item: HiddenItem) => {
+      setSelectedItemId(item.id);
+      audioEngine.playWoodTap();
+      triggerLayerPulse(
+        FOREGROUND_ITEM_IDS.has(item.id) ? "foreground" : "shelves",
+      );
+      showScrollSpeech({
+        x: item.x,
+        y: item.y,
+        title: `馬許回顧 · ${item.name}`,
+        text: `${item.story} ${item.elfComment}`,
+        tone: "find",
+      });
+    },
+    [showScrollSpeech, triggerLayerPulse],
+  );
+
+  const handleTriggerEgg = useCallback(
+    (egg: EasterEgg) => {
+      if (heldItemId) {
+        const interaction = ITEM_INTERACTIONS.find(
+          (entry) =>
+            entry.itemId === heldItemId && entry.targetEggId === egg.id,
+        );
+        if (interaction) {
+          if (interaction.unlocksClue) {
+            unlockTruthClue(interaction.unlocksClue);
+          }
+          if (interaction.opensSewnBook) {
+            setShowSewnBookModal(true);
+          }
+          if (interaction.reinforcesDoor) {
+            setDoorReinforced(true);
+          }
+          if (
+            egg.id === "wooden-door" &&
+            atmosphere.timeOfDay === "night" &&
+            doorKnocking
+          ) {
+            unlockTruthClue("shadow-identity");
+          }
+          setHeldItemId(null);
+          if (interaction.tone === "dark") {
+            audioEngine.playDoorMonsterOpen();
+          } else {
+            audioEngine.playEggSound(egg.sound);
+          }
+          triggerBurst(egg.x, egg.y, interaction.tone === "dark" ? "egg" : "find");
+          showScrollSpeech({
+            x: egg.x,
+            y: egg.y,
+            title: interaction.title,
+            text: interaction.text,
+            tone: interaction.tone,
+            mouseBone: Boolean(interaction.mouseBone),
+          });
+          return;
+        }
+      }
+
+      setDiscoveredEggIds((prev) => {
+        if (prev.has(egg.id)) return prev;
+        const next = new Set(prev);
+        next.add(egg.id);
+        return next;
+      });
+
+      if (egg.id === "mushroom-elf") {
+        triggerLayerPulse("elf");
+      } else if (egg.id === "sleeping-mouse") {
+        triggerLayerPulse("mouse");
+      } else if (egg.id === "bedside-lantern") {
+        triggerLayerPulse("bed");
+      } else if (egg.id === "hanging-lantern" || egg.id === "shelf-candle") {
+        triggerLayerPulse("shelves");
+      }
+
+      if (egg.id === "mushroom-elf") {
+        triggerElfCheer(1500);
+        elfClickStreakRef.current += 1;
+      } else {
+        elfClickStreakRef.current = 0;
+      }
+
+      let lineTitle: string = egg.name;
+      let lineText = egg.lines[0] ?? "";
+      let lineTone: FloatingSpeech["tone"] = "egg";
+      let burstKind: BurstEvent["kind"] = "egg";
+      let soundToPlay: EasterEgg["sound"] = egg.sound;
+
+      const deepNightSecret = SECRET_EGGS[0];
+      const cocoaSecret = SECRET_EGGS[1];
+
+      const lightKeyMap: Partial<
+        Record<
+          EasterEgg["id"],
+          "hangingLanternOn" | "bedsideLanternOn" | "candleLit"
+        >
+      > = {
+        "hanging-lantern": "hangingLanternOn",
+        "bedside-lantern": "bedsideLanternOn",
+        "shelf-candle": "candleLit",
+      };
+
+      const toggledLightKey = lightKeyMap[egg.id];
+      let triggeredElfDarkLine = false;
+      if (egg.id === "mushroom-elf") {
+        elfDarkLineClicksRef.current += 1;
+        elfThirtyClicksRef.current += 1;
+        if (elfThirtyClicksRef.current >= 30) {
+          elfThirtyClicksRef.current = 0;
+          setShowDarkModal(true);
+        }
+        if (elfDarkLineClicksRef.current >= elfDarkLineTargetRef.current) {
+          triggeredElfDarkLine = true;
+          elfDarkLineClicksRef.current = 0;
+          elfDarkLineTargetRef.current = 10 + Math.floor(Math.random() * 11);
+        }
+      }
+
+      let triggeredMouseDarkLine = false;
+      if (egg.id === "sleeping-mouse") {
+        mouseDarkLineClicksRef.current += 1;
+        if (mouseDarkLineClicksRef.current >= mouseDarkLineTargetRef.current) {
+          triggeredMouseDarkLine = true;
+          mouseDarkLineClicksRef.current = 0;
+          mouseDarkLineTargetRef.current = 5 + Math.floor(Math.random() * 6);
+        }
+      }
+
+      if (toggledLightKey) {
+        const nextAtm: SceneAtmosphere = {
+          ...atmosphere,
+          [toggledLightKey]: !atmosphere[toggledLightKey],
+        };
+        setAtmosphere(nextAtm);
+        const allOff =
+          !nextAtm.hangingLanternOn &&
+          !nextAtm.bedsideLanternOn &&
+          !nextAtm.candleLit;
+        if (allOff && deepNightSecret) {
+          unlockSecretEgg("deep-night-lullaby");
+          lineTitle = `★ ${deepNightSecret.name}`;
+          lineText = deepNightSecret.discoveredText;
+          soundToPlay = "lullaby";
+        } else {
+          lineText = nextAtm[toggledLightKey]
+            ? (egg.lines[1] ?? "")
+            : (egg.lines[0] ?? "");
+        }
+      } else if (egg.id === "wooden-door") {
+        if (doorMonsterOpen) {
+          return;
+        } else if (doorKnocking && atmosphere.timeOfDay === "night") {
+          setDoorOpen(false);
+          setDoorKnocking(false);
+          setDoorMonsterOpen(true);
+          audioEngine.playDoorMonsterOpen();
+          lineTitle = "推開圓窗木門";
+          lineText = "門開了……外頭站著的並不是森林裡的同伴。";
+          lineTone = "dark";
+        } else if (atmosphere.timeOfDay === "day") {
+          const nextDoorOpen = !doorOpen;
+          setDoorOpen(nextDoorOpen);
+          if (nextDoorOpen) {
+            const nextMode = nextSnowMode(atmosphere.snowMode);
+            setAtmosphere((prev) => ({ ...prev, snowMode: nextMode }));
+            lineTitle = "推開圓窗木門";
+            lineText =
+              nextMode === "blizzard"
+                ? "推開木門探頭一看，外頭的雪突然下得更大了！"
+                : nextMode === "calm"
+                  ? "推開木門望向雪林，風雪漸漸停歇，整片松林安靜極了。"
+                  : "吱呀一聲推開圓窗木門，清冽的冬日雪風伴著松針氣息吹進樹洞！";
+          } else {
+            lineTitle = "關上圓窗木門";
+            lineText = "輕輕關上圓窗木門，把寒風擋在樹洞之外，屋裡又暖呼呼的了。";
+          }
+        } else {
+          const nextMode = nextSnowMode(atmosphere.snowMode);
+          setAtmosphere((prev) => ({ ...prev, snowMode: nextMode }));
+          lineText =
+            nextMode === "blizzard"
+              ? (egg.lines[0] ?? "")
+              : nextMode === "calm"
+                ? (egg.lines[1] ?? "")
+                : (egg.lines[2] ?? "");
+        }
+      } else if (egg.id === "sleeping-mouse" && triggeredMouseDarkLine) {
+        lineText = "對不起我真的太餓了.....";
+        lineTone = "dark";
+      } else if (egg.id === "mushroom-elf" && triggeredElfDarkLine) {
+        lineText = "「每年冬天都有同伴消失，今年不知道會剩下多少。」";
+        lineTone = "dark";
+      } else if (
+        egg.id === "mushroom-elf" &&
+        cocoaSecret &&
+        (atmosphere.snowMode === "blizzard" || elfClickStreakRef.current >= 3)
+      ) {
+        unlockSecretEgg("blizzard-cocoa-love");
+        elfClickStreakRef.current = 0;
+        lineTitle = `★ ${cocoaSecret.name}`;
+        lineText = cocoaSecret.discoveredText;
+        burstKind = "heart";
+      } else {
+        const count = eggLineCounterRef.current[egg.id] ?? 0;
+        lineText = egg.lines[count % egg.lines.length] ?? "";
+        eggLineCounterRef.current[egg.id] = count + 1;
+      }
+
+      if (egg.id === "wooden-door" && doorKnocking && atmosphere.timeOfDay === "night") {
+        // doorMonsterOpen already played playDoorMonsterOpen()
+      } else {
+        audioEngine.playEggSound(soundToPlay);
+      }
+      triggerBurst(egg.x, egg.y, burstKind);
+
+      window.queueMicrotask(() => {
+        showScrollSpeech({
+          x: egg.x,
+          y: egg.y,
+          title: lineTitle,
+          text: lineText,
+          tone: lineTone,
+          mouseBone: triggeredMouseDarkLine,
+        });
+      });
+    },
+    [
+      atmosphere,
+      doorKnocking,
+      doorMonsterOpen,
+      doorOpen,
+      heldItemId,
+      showScrollSpeech,
+      triggerBurst,
+      triggerElfCheer,
+      triggerLayerPulse,
+      unlockSecretEgg,
+      unlockTruthClue,
+    ],
+  );
+
+  const handleTriggerDynamicEgg = useCallback(
+    (
+      id: "wandering-ladybug" | "snow-snowman",
+      x: number,
+      y: number,
+    ) => {
+      const secret = SECRET_EGGS.find((s) => s.id === id);
+      if (!secret) return;
+      unlockSecretEgg(id);
+      audioEngine.playEggSound(id === "snow-snowman" ? "snow" : "mouse");
+      triggerBurst(x, y, "egg");
+
+      let text = secret.discoveredText;
+      let tone: FloatingSpeech["tone"] = "egg";
+
+      if (id === "snow-snowman") {
+        snowmanClicksRef.current += 1;
+        if (snowmanClicksRef.current >= 5) {
+          text = "一個，兩個，三個，四個，明年會是誰？";
+          tone = "dark";
+        }
+      }
+
+      showScrollSpeech({
+        x,
+        y,
+        title: `★ ${secret.name}`,
+        text,
+        tone,
+      });
+    },
+    [showScrollSpeech, triggerBurst, unlockSecretEgg],
+  );
+
+  const handleMissClick = useCallback(
+    (x: number, y: number) => {
+      audioEngine.playWoodTap();
+      triggerBurst(x, y, "miss");
+      setSpeech((prev) => (prev?.tone === "dark" ? null : prev));
+    },
+    [triggerBurst],
+  );
+
+  const handleEnterForest = useCallback(() => {
+    audioEngine.playEggSound("snow");
+    setActiveScene("forest");
+    showScrollSpeech({
+      x: 50,
+      y: 50,
+      title: "踏出雪林",
+      text: "你推開木門走進樹洞外的冬日松林，冷冽的空氣裡飄著細雪……點擊雪地腳印、結冰小溪或雪人看看吧。",
+      tone: "egg",
+    });
+  }, [showScrollSpeech]);
+
+  const handleReturnHollow = useCallback(() => {
+    audioEngine.playWoodTap();
+    setActiveScene("hollow");
+    showScrollSpeech({
+      x: 35.5,
+      y: 43,
+      title: "回到樹洞小屋",
+      text: "你推門走回暖呼呼的樹洞小屋裡。",
+      tone: "egg",
+    });
+  }, [showScrollSpeech]);
+
+  const handleNavigateScene = useCallback(
+    (scene: SceneId) => {
+      audioEngine.playEggSound(scene === "cave" ? "lullaby" : "snow");
+      if (scene !== "lake") setFishingMode(false);
+      setActiveScene(scene);
+      if (scene === "canyon") {
+        showScrollSpeech({
+          x: 50,
+          y: 50,
+          title: "雪人的峽谷",
+          text:
+            loopMemory.loopCount > 1
+              ? `寒風吹過成排雪人……第 ${loopMemory.loopCount} 輪的你，似乎在角落看見了一座格外眼熟的雪人。`
+              : "峽谷兩側密密麻麻站滿了雪人，每一雙黑石子眼睛都靜靜盯著遠處的山洞。",
+          tone: "dark",
+        });
+      } else if (scene === "cave") {
+        showScrollSpeech({
+          x: 50,
+          y: 48,
+          title: "充滿法陣的山洞",
+          text: "洞窟裡刻滿發光的永冬法陣，中央那座被樹根纏住的巨大懷錶正等著你觸碰。",
+          tone: "dark",
+        });
+      } else if (scene === "forest") {
+        showScrollSpeech({
+          x: 50,
+          y: 50,
+          title: "門外雪林",
+          text: "你退回樹洞外的雪林中。",
+          tone: "egg",
+        });
+      } else if (scene === "crossroads") {
+        showScrollSpeech({
+          x: 50,
+          y: 50,
+          title: "雪林三岔路口",
+          text: "積雪的木路標指向三個方向：左往雪人峽谷、正前是冬湖、右往無名者之墓。",
+          tone: "egg",
+        });
+      } else if (scene === "lake") {
+        showScrollSpeech({
+          x: 50,
+          y: 50,
+          title: "冬湖",
+          text: "結冰的湖面一片寂靜，寒風從開闊的湖岸吹過。",
+          tone: "egg",
+        });
+      } else if (scene === "grave") {
+        showScrollSpeech({
+          x: 50,
+          y: 50,
+          title: "無名者之墓",
+          text: "靜謐的林間空地上立著一座沒有刻名的石碑。",
+          tone: "egg",
+        });
+      }
+    },
+    [loopMemory.loopCount, showScrollSpeech],
+  );
+
+  const handleTriggerForestHotspot = useCallback(
+    (hotspot: ForestHotspot) => {
+      const isNight = atmosphere.timeOfDay === "night";
+      if (hotspot.id === "return-door") {
+        handleReturnHollow();
+        return;
+      }
+
+      if (hotspot.id === "enter-canyon") {
+        handleNavigateScene("crossroads");
+        return;
+      }
+
+      if (hotspot.id === "frozen-creek" && heldItemId === "flower-frame") {
+        setHeldItemId(null);
+        unlockTruthClue("mycelium-secret");
+        audioEngine.playDoorMonsterOpen();
+        triggerBurst(hotspot.x, hotspot.y, "egg");
+        showScrollSpeech({
+          x: hotspot.x,
+          y: hotspot.y,
+          title: "小花相框與結冰小溪",
+          text: "你拿著相框比對著冰封的溪岸——照片裡開滿雛菊的地方如今只剩死寂的凍土，彷彿整條溪的生氣都被樹洞吸走了……",
+          tone: "dark",
+        });
+        return;
+      }
+
+      audioEngine.playEggSound(isNight ? "lullaby" : "snow");
+      triggerBurst(hotspot.x, hotspot.y, "egg");
+      showScrollSpeech({
+        x: hotspot.x,
+        y: hotspot.y,
+        title: hotspot.name,
+        text: isNight ? hotspot.nightText : hotspot.dayText,
+        tone: isNight ? "dark" : "egg",
+      });
+    },
+    [
+      atmosphere.timeOfDay,
+      canyonWoodClicks,
+      handleNavigateScene,
+      handleReturnHollow,
+      heldItemId,
+      showScrollSpeech,
+      triggerBurst,
+      unlockTruthClue,
+    ],
+  );
+
+  const handleTriggerSceneHotspot = useCallback(
+    (
+      scene: "crossroads" | "lake" | "grave" | "canyon" | "cave",
+      hotspot: SceneHotspot,
+    ) => {
+      const isNight = atmosphere.timeOfDay === "night";
+      if (scene === "crossroads" && hotspot.id === "crossroads-left-blocked") {
+        const nextClicks = canyonWoodClicks + 1;
+        if (nextClicks >= 2) {
+          setCanyonUnlocked(true);
+          setCanyonWoodClicks(0);
+          audioEngine.playDoorSlam();
+          triggerBurst(hotspot.x, hotspot.y, "find");
+          showScrollSpeech({
+            x: hotspot.x,
+            y: hotspot.y,
+            title: "倒木已清開",
+            text: "咔啦一聲，擋在左側的倒木被推開了！現在可以前往「雪人峽谷」。",
+            tone: "find",
+          });
+        } else {
+          setCanyonWoodClicks(nextClicks);
+          audioEngine.playWoodTap();
+          triggerBurst(hotspot.x, hotspot.y, "egg");
+          showScrollSpeech({
+            x: hotspot.x,
+            y: hotspot.y,
+            title: hotspot.name,
+            text: "橫亙在左側的倒木鬆動了一些……（再點一下木頭即可破開，測試用）",
+            tone: "egg",
+          });
+        }
+        return;
+      }
+
+      if (scene === "canyon" && hotspot.id === "canyon-cave-mouth") {
+        handleNavigateScene("cave");
+        return;
+      }
+
+      if (scene === "cave" && hotspot.id === "cave-altar") {
+        setShowBossBattle(true);
+        return;
+      }
+
+      let text = isNight ? hotspot.nightText : hotspot.dayText;
+      if (
+        scene === "canyon" &&
+        hotspot.id === "canyon-snowmen-left" &&
+        loopMemory.loopCount > 1 &&
+        loopMemory.lastDeathSeconds !== null
+      ) {
+        text = `其中一個雪人腳邊寫著：「第 ${loopMemory.loopCount - 1} 輪，撐了 ${loopMemory.lastDeathSeconds} 秒」……那正是上一輪的你。`;
+      }
+
+      const useDarkTone = isNight || scene === "cave";
+      audioEngine.playEggSound(useDarkTone ? "lullaby" : "snow");
+      triggerBurst(hotspot.x, hotspot.y, "egg");
+      showScrollSpeech({
+        x: hotspot.x,
+        y: hotspot.y,
+        title: hotspot.name,
+        text,
+        tone: useDarkTone ? "dark" : "egg",
+      });
+    },
+    [
+      atmosphere.timeOfDay,
+      canyonWoodClicks,
+      handleNavigateScene,
+      loopMemory.lastDeathSeconds,
+      loopMemory.loopCount,
+      showScrollSpeech,
+      triggerBurst,
+      unlockedClueIds.size,
+    ],
+  );
+
+  const triggerHintForItem = useCallback(
+    (target: HiddenItem) => {
+      if (!showProps) {
+        setShowProps(true);
+      }
+      setSelectedItemId(target.id);
+      setHintItem(target);
+      setHintsUsed((prev) => prev + 1);
+      audioEngine.playHintPing();
+      showScrollSpeech({
+        x: target.x,
+        y: target.y,
+        title: `線索 · ${target.name}`,
+        text: target.hint,
+        tone: "hint",
+      });
+
+      if (hintTimerRef.current !== null) {
+        window.clearTimeout(hintTimerRef.current);
+      }
+      hintTimerRef.current = window.setTimeout(() => {
+        setHintItem(null);
+      }, 4500);
+    },
+    [showProps, showScrollSpeech],
+  );
+
+  const handleQuickHint = useCallback(() => {
+    const selectedUnfound =
+      gameMode === "targeted"
+        ? targetItem
+        : HIDDEN_ITEMS.find(
+            (item) => item.id === selectedItemId && !foundItemIds.has(item.id),
+          );
+    const target =
+      selectedUnfound ??
+      HIDDEN_ITEMS.find((item) => !foundItemIds.has(item.id));
+    if (!target) return;
+    triggerHintForItem(target);
+  }, [foundItemIds, gameMode, selectedItemId, targetItem, triggerHintForItem]);
+
+  const handleToggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      audioEngine.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeVolume = useCallback(
+    (nextVolume: number) => {
+      const clamped = Math.min(1, Math.max(0, Number(nextVolume.toFixed(2))));
+      setVolume(clamped);
+      if (clamped > 0 && muted) {
+        setMuted(false);
+        audioEngine.setMuted(false);
+      } else if (clamped === 0 && !muted) {
+        setMuted(true);
+        audioEngine.setMuted(true);
+      }
+      audioEngine.setVolume(clamped);
+      audioEngine.playWoodTap();
+    },
+    [muted],
+  );
+
+  const handleToggleAmbience = useCallback(() => {
+    setAmbienceOn((prev) => {
+      const next = !prev;
+      if (next && muted) {
+        setMuted(false);
+        audioEngine.setMuted(false);
+      }
+      audioEngine.setAmbience(next);
+      return next;
+    });
+  }, [muted]);
+
+  const handleToggleProps = useCallback(() => {
+    setShowProps((prev) => {
+      const next = !prev;
+      audioEngine.playWoodTap();
+      showScrollSpeech({
+        x: 50,
+        y: 50,
+        title: next ? "擺設已歸位" : "空樹洞預覽",
+        text: next
+          ? "所有暖呼呼的冬日家當都回來了，繼續尋寶吧！"
+          : "暫時收起擺設，欣賞原本靜悄悄的空樹洞底圖。",
+        tone: "egg",
+      });
+      return next;
+    });
+  }, [showScrollSpeech]);
+
+  const handleCycleTimeOfDay = useCallback(() => {
+    cycleSecondsRef.current = 0;
+    setShowNightWarning(false);
+    setAtmosphere((prev) => {
+      const nextTime = nextTimeOfDay(prev.timeOfDay);
+      audioEngine.playWoodTap();
+      showScrollSpeech({
+        x: 35,
+        y: 35,
+        title: `天色切換 · ${timeOfDayLabel(nextTime)}`,
+        text:
+          nextTime === "dawn"
+            ? "晨曦微光灑進松林，樹洞裡透出淡淡的奶油金。"
+            : nextTime === "dusk"
+              ? "夕陽餘暉染紅雪地，樹洞顯得格外溫暖。"
+              : nextTime === "day"
+                ? "冬日白晝降臨，柔和雪光照亮了整片森林。"
+                : "夜幕重新降臨，銀白雪夜最適合點燈聽故事。",
+        tone: "egg",
+      });
+      return { ...prev, timeOfDay: nextTime };
+    });
+  }, [showScrollSpeech]);
+
+  const handleToggleGameMode = useCallback(() => {
+    setGameMode((prev) => {
+      const next: GameMode = prev === "free" ? "targeted" : "free";
+      audioEngine.playWoodTap();
+      showScrollSpeech({
+        x: 50,
+        y: 50,
+        title: next === "targeted" ? "點名尋寶模式" : "自由尋寶模式",
+        text:
+          next === "targeted"
+            ? "已切換為點名尋寶！請依序找出清單上唯一指定的物品。"
+            : "已切換回自由尋寶，可依喜好自由探索樹洞裡的每個角落。",
+        tone: "hint",
+      });
+      return next;
+    });
+  }, [showScrollSpeech]);
+
+  const resetWithLoopMemory = useCallback(
+    (ending: LoopEndingKind | null) => {
+      const nextMemory = recordLoopReset(loopMemory, ending, elapsedSeconds);
+      setLoopMemory(nextMemory);
+      setFoundItemIds(new Set());
+      setSelectedItemId(HIDDEN_ITEMS[0]?.id ?? null);
+      setHeldItemId(null);
+      setUnlockedClueIds(new Set());
+      setDoorReinforced(false);
+      setHintItem(null);
+      setHintsUsed(0);
+      setElapsedSeconds(0);
+      setShowVictoryModal(false);
+      setShowDarkModal(false);
+      setShowDoorStruggle(false);
+      setShowChaseGame(false);
+      setShowSewnBookModal(false);
+      setShowBossBattle(false);
+      setShowMaroBattle(false);
+      setShowGoodEnding(false);
+      setShowMaroEnding(false);
+      setCorpsesEndingReason(null);
+      setCaveShattered(false);
+      setCanyonUnlocked(false);
+      setCanyonWoodClicks(0);
+      setFishingMode(false);
+      setHasGraveHint(false);
+      setHasSnowKey(false);
+      setMaroAwakened(false);
+      setCaughtFishingIds(new Set());
+      setActiveScene("hollow");
+      setDoorOpen(false);
+      setDoorKnocking(false);
+      setDoorMonsterOpen(false);
+      setShowNightWarning(false);
+      setShowSettings(false);
+      setShowProps(true);
+      setScrollCollapsed(false);
+      comboCountRef.current = 0;
+      lastFindTimestampRef.current = 0;
+      elfClickStreakRef.current = 0;
+      elfDarkLineClicksRef.current = 0;
+      elfDarkLineTargetRef.current = 10 + Math.floor(Math.random() * 11);
+      elfThirtyClicksRef.current = 0;
+      mouseDarkLineClicksRef.current = 0;
+      mouseDarkLineTargetRef.current = 5 + Math.floor(Math.random() * 6);
+      snowmanClicksRef.current = 0;
+      cycleSecondsRef.current = 0;
+      setAtmosphere({
+        hangingLanternOn: true,
+        bedsideLanternOn: true,
+        candleLit: true,
+        snowMode: "gentle",
+        timeOfDay: "day",
+      });
+      audioEngine.playWoodTap();
+
+      const greetingText =
+        nextMemory.lastEnding === "corpses"
+          ? `第 ${nextMemory.loopCount} 輪……又按下「重來」了呀？雪人峽谷與山洞裡，又多了一個上一輪的你喔。`
+          : nextMemory.lastEnding === "rotten"
+            ? `第 ${nextMemory.loopCount} 輪，歡迎回來。這次別再一直戳我了，好嗎，人類？`
+            : nextMemory.lastEnding === "cage"
+              ? `第 ${nextMemory.loopCount} 輪……明明上一輪答應要永遠留下來的。`
+              : nextMemory.lastEnding === "good"
+                ? `……明明已經迎接春天了，你還是捨不得關掉這個世界，又回來了嗎？`
+                : `第 ${nextMemory.loopCount} 輪開始了——這次，你打算在這個冬天裡走多遠呢，人類？`;
+
+      window.queueMicrotask(() => {
+        showScrollSpeech({
+          x: 69.8,
+          y: 52.8,
+          title: `輪迴第 ${nextMemory.loopCount} 輪`,
+          text: greetingText,
+          tone: "dark",
+        });
+      });
+    },
+    [elapsedSeconds, loopMemory, showScrollSpeech],
+  );
+
+  const handleReset = useCallback(() => {
+    resetWithLoopMemory(null);
+  }, [resetWithLoopMemory]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (showChaseGame) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "h") {
+        handleQuickHint();
+      } else if (key === "m") {
+        handleToggleMute();
+      } else if (key === "z") {
+        setMagnifierOn((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleQuickHint, handleToggleMute, showChaseGame]);
+
+  return (
+    <div
+      style={
+        {
+          "--storybook-cursor": 'url("./assets/cursor-normal.png") 2 2, auto',
+          "--storybook-cursor-grab": 'url("./assets/cursor-grab.png") 4 8, grabbing',
+        } as CSSProperties
+      }
+      className="cursor-storybook relative flex h-dvh w-screen overflow-hidden bg-[#f6efe0]"
+    >
+      {/* Subtle watercolor paper tint so the entire viewport feels like one storybook page */}
+      <img
+        src={SCENE_ASSETS.base}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className="pointer-events-none absolute inset-0 size-full scale-110 object-cover opacity-18 blur-2xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#f6efe0]/75 via-[#f6efe0]/40 to-[#f4ebd6]/80"
+      />
+
+      {/* Pre-nightfall atmospheric warning banner */}
+      {showNightWarning && atmosphere.timeOfDay !== "night" && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="animate-scroll-text pointer-events-none fixed top-14 left-1/2 z-40 -translate-x-1/2"
+        >
+          <div className="flex items-center gap-2 rounded-full border border-amber-warm/45 bg-[#241914]/88 px-4 py-1.5 font-(--font-serif-story) text-xs font-semibold tracking-wide text-[#f7e9cf] shadow-lg backdrop-blur-xs sm:text-sm">
+            <SunMoonIcon className="size-3.5 text-amber-glow" />
+            <span>夜幕即將降臨，屋外漸漸安靜了下來……</span>
+          </div>
+        </div>
+      )}
+
+      {/* Top vintage parchment HUD matching designer reference */}
+      <header className="pointer-events-none fixed inset-x-3 top-2.5 z-40 flex items-center justify-between gap-2">
+        {/* Top-left title & progress bar box */}
+        <div className="pointer-events-auto flex items-center divide-x divide-bark/20 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-1.5 shadow-sm backdrop-blur-xs">
+          <div className="flex items-center gap-1.5 pr-3">
+            <LanternIcon className="size-4 text-toadstool" />
+            <h1 className="font-(--font-serif-story) text-sm font-bold tracking-wide text-bark">
+              樹洞冬日尋寶記
+            </h1>
+          </div>
+          <div className="px-3 text-xs font-semibold text-bark">
+            尋寶進度: {foundItemIds.size}/{HIDDEN_ITEMS.length}
+          </div>
+          <div
+            className="hidden pl-3 font-mono text-xs font-semibold text-bark-soft sm:block"
+            title="經過時間"
+          >
+            {formatTime(elapsedSeconds)}
+          </div>
+        </div>
+
+        {/* Top-right 4 vintage action buttons matching designer reference */}
+        <div className="pointer-events-auto relative flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleQuickHint}
+            disabled={isComplete}
+            title="顯示提示（快捷鍵 H）"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-1.5 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <SearchHintIcon className="size-3.5 text-amber-warm" />
+            <span>提示</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMagnifierOn((prev) => !prev)}
+            title="切換局部放大鏡（快捷鍵 Z，開啟時可按右鍵關閉）"
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold shadow-sm transition ${
+              magnifierOn
+                ? "border-amber-warm/60 bg-[#fff5db] text-bark"
+                : "border-bark/30 bg-[#f7efd9]/94 text-bark hover:bg-[#fff9ea]"
+            }`}
+          >
+            <MagnifierIcon className="size-3.5 text-amber-warm" />
+            <span className="hidden md:inline">放大鏡</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (window.innerWidth < 1024) {
+                setMobileDrawerOpen((prev) => !prev);
+              } else {
+                setShowChecklist(true);
+                setScrollTab((prev) => (prev === "eggs" ? "items" : "eggs"));
+              }
+            }}
+            title="切換尋寶清單／彩蛋統計頁"
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
+              (scrollTab === "eggs" && showChecklist) || mobileDrawerOpen
+                ? "border-amber-warm/60 bg-[#fff5db] text-bark"
+                : "border-bark/30 bg-[#f7efd9]/94 text-bark hover:bg-[#fff9ea]"
+            }`}
+          >
+            <BookIcon className="size-3.5 text-bark-soft" />
+            <span>筆記本</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            aria-label={muted ? "開啟音效" : "靜音"}
+            title="開關聲音（快捷鍵 M）"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-1.5 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea]"
+          >
+            {muted ? (
+              <VolumeOffIcon className="size-3.5 text-bark-soft" />
+            ) : (
+              <VolumeOnIcon className="size-3.5 text-bark" />
+            )}
+            <span className="hidden sm:inline">聲音</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSettings((prev) => !prev)}
+            aria-expanded={showSettings}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
+              showSettings
+                ? "border-amber-warm/60 bg-[#fff5db] text-bark"
+                : "border-bark/30 bg-[#f7efd9]/94 text-bark hover:bg-[#fff9ea]"
+            }`}
+          >
+            <SettingsIcon className="size-3.5 text-bark-soft" />
+            <span className="hidden sm:inline">設定</span>
+          </button>
+
+          {/* Compact settings popover */}
+          {showSettings && (
+            <div className="absolute top-10 right-0 z-50 flex w-52 flex-col gap-1 rounded-xl border border-bark/25 bg-[#f7efd9]/98 p-2 shadow-lg">
+              <button
+                type="button"
+                onClick={handleToggleGameMode}
+                className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-bark transition hover:bg-amber-glow/25"
+              >
+                <span>尋寶模式</span>
+                <span className="text-[11px] font-bold text-pine">
+                  {gameMode === "targeted" ? "點名" : "自由"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCycleTimeOfDay}
+                className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-bark transition hover:bg-amber-glow/25"
+              >
+                <span className="flex items-center gap-1.5">
+                  <SunMoonIcon className="size-3.5 text-amber-warm" />
+                  樹洞天色
+                </span>
+                <span className="text-[11px] font-bold text-bark-soft">
+                  {timeOfDayLabel(atmosphere.timeOfDay)}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowChecklist((prev) => !prev)}
+                className="hidden cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-bark transition hover:bg-amber-glow/25 lg:block"
+              >
+                {showChecklist ? "隱藏右側清單" : "顯示右側清單"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMarkers((prev) => !prev)}
+                className="cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-bark transition hover:bg-amber-glow/25"
+              >
+                {showMarkers ? "隱藏尋獲標記" : "顯示尋獲標記"}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleAmbience}
+                className="flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-bark transition hover:bg-amber-glow/25"
+              >
+                <span className="flex items-center gap-1.5">
+                  <WindSnowIcon className="size-3.5 text-frost" />
+                  雪夜微風聲
+                </span>
+                <span className="text-[11px] font-bold text-pine">
+                  {ambienceOn && !muted ? "開" : "關"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleProps}
+                className="cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-bark transition hover:bg-amber-glow/25"
+              >
+                {showProps ? "預覽空樹洞" : "恢復擺設圖層"}
+              </button>
+              <hr className="my-0.5 border-bark/15" />
+              <button
+                type="button"
+                onClick={handleReset}
+                className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-toadstool transition hover:bg-toadstool/10"
+              >
+                <ResetIcon className="size-3.5" />
+                重新開始
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Non-overlapping two-column full-height layout: Left stage + Right hanging scroll */}
+      <main className="relative z-10 mx-auto flex size-full max-w-[1720px] items-center justify-center px-2 xl:px-4">
+        {/* Left/Center primary 4:3 tree-hollow stage + bottom story scroll */}
+        <div className="relative flex h-full min-w-0 flex-1 items-center justify-center">
+          <div
+            style={{ containerType: "size" }}
+            className="relative flex size-full items-center justify-center"
+          >
+            <SceneStage
+              activeScene={activeScene}
+              foundItemIds={foundItemIds}
+              atmosphere={atmosphere}
+              hintItem={hintItem}
+              burst={burst}
+              showMarkers={showMarkers}
+              showProps={showProps}
+              magnifierOn={magnifierOn}
+              elfCheering={elfCheering}
+              elfEvil={
+                activeScene === "hollow" &&
+                (speech?.tone === "dark" || showDarkModal)
+              }
+              mouseBone={Boolean(speech?.mouseBone)}
+              isBloodMoon={
+                atmosphere.timeOfDay === "night" &&
+                (speech?.tone === "dark" || showDarkModal)
+              }
+              doorOpen={atmosphere.timeOfDay === "day" && doorOpen}
+              doorKnocking={
+                atmosphere.timeOfDay === "night" && doorKnocking
+              }
+              doorMonsterOpen={
+                atmosphere.timeOfDay === "night" && doorMonsterOpen
+              }
+              caveShattered={caveShattered}
+              crossroadsLeftBlocked={!canyonUnlocked}
+              maroAwakened={maroAwakened}
+              fishingMode={fishingMode}
+              hasGraveHint={hasGraveHint}
+              hasSnowKey={hasSnowKey}
+              caughtFishingCount={caughtFishingIds.size}
+              layerPulse={layerPulse}
+              onCloseMagnifier={() => setMagnifierOn(false)}
+              onFindItem={handleFindItem}
+              onInspectFoundItem={handleInspectFoundItem}
+              onTriggerEgg={handleTriggerEgg}
+              onTriggerForestHotspot={handleTriggerForestHotspot}
+              onTriggerSceneHotspot={handleTriggerSceneHotspot}
+              onNavigateScene={handleNavigateScene}
+              onEnterForest={handleEnterForest}
+              onReturnHollow={handleReturnHollow}
+              onToggleFishing={setFishingMode}
+              onCatchFishingItem={(item: FishingLootItem) => {
+                setCaughtFishingIds((prev) => {
+                  const next = new Set(prev);
+                  next.add(item.id);
+                  return next;
+                });
+                if (item.rarity === "special-key") {
+                  setHasSnowKey(true);
+                }
+                const isSpecial =
+                  item.rarity === "special-fish" || item.rarity === "special-key";
+                showScrollSpeech({
+                  x: 50,
+                  y: 62,
+                  title: isSpecial ? `★ 特殊釣獲 · ${item.name}` : `冬湖釣獲 · ${item.name}`,
+                  text: item.dialogue,
+                  tone: isSpecial ? "find" : "egg",
+                });
+              }}
+              onInteractGraveSoul={() => {
+                if (maroAwakened) {
+                  setShowMaroBattle(true);
+                  return;
+                }
+                if (hasSnowKey) {
+                  setMaroAwakened(true);
+                  audioEngine.playFindChime(4);
+                  triggerBurst(50, 55, "heart");
+                  showScrollSpeech({
+                    x: 50,
+                    y: 55,
+                    title: "馬羅的覺醒",
+                    text: "冰晶雪花鑰匙化作微光融入無名靈魂體內——「……我想起來了！我是『馬羅』……哥哥為了救我，把大家困在了冬天裡……」現在你可以再次點擊馬羅進行共鳴，挑戰彩蛋 Boss 戰！",
+                    tone: "egg",
+                  });
+                  return;
+                }
+                setHasGraveHint(true);
+                audioEngine.playEggSound("lullaby");
+                triggerBurst(50, 55, "egg");
+                showScrollSpeech({
+                  x: 50,
+                  y: 55,
+                  title: "無名靈魂",
+                  text: "「……好冷……我連自己的名字都記不起來了……我只記得，有一把很重要的『冰晶鑰匙』掉在了『冬湖』的冰面底下……你能幫我釣回來嗎？」",
+                  tone: "egg",
+                });
+              }}
+              onTriggerDynamicEgg={handleTriggerDynamicEgg}
+              onMissClick={handleMissClick}
+            />
+          </div>
+
+          {/* Floating bottom-center story scroll anchored inside the stage column */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 z-30 flex justify-center px-3">
+            <div className="w-full max-w-2xl xl:max-w-3xl">
+              <StoryScroll
+                speech={speech}
+                foundCount={foundItemIds.size}
+                totalCount={HIDDEN_ITEMS.length}
+                collapsed={scrollCollapsed}
+                onToggleCollapse={() => setScrollCollapsed((prev) => !prev)}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right dedicated hanging scroll column (container-type: size locks 3:4 aspect ratio) */}
+        {showChecklist && (
+          <div
+            style={{ containerType: "size" }}
+            className="relative z-[35] hidden h-full shrink-0 items-center justify-center pt-12 pb-3 lg:-ml-4 lg:flex lg:w-[370px] xl:-ml-6 xl:w-[410px] 2xl:w-[435px]"
+          >
+            <ChecklistPanel
+              activeTab={scrollTab}
+              foundItemIds={foundItemIds}
+              discoveredEggIds={discoveredEggIds}
+              discoveredSecretIds={discoveredSecretIds}
+              unlockedClueIds={unlockedClueIds}
+              selectedItemId={selectedItemId}
+              heldItemId={heldItemId}
+              gameMode={gameMode}
+              targetItemId={targetItemId}
+              volume={volume}
+              muted={muted}
+              onChangeTab={setScrollTab}
+              onSelectItem={(item) => setSelectedItemId(item.id)}
+              onToggleHoldItem={handleToggleHoldItem}
+              onRequestHintForItem={triggerHintForItem}
+              onTriggerTrueEnding={() => {
+                handleNavigateScene("cave");
+                setShowBossBattle(true);
+              }}
+              onChangeVolume={handleChangeVolume}
+            />
+          </div>
+        )}
+      </main>
+
+      {/* Mobile / tablet slide-over drawer for ChecklistPanel (<1024px) */}
+      {mobileDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="樹洞尋寶筆記本"
+          className="fixed inset-0 z-50 flex justify-end bg-bark/40 backdrop-blur-xs lg:hidden"
+        >
+          <div className="flex h-full w-[min(92vw,390px)] flex-col border-l border-bark/25 bg-[#f7efd9] p-4 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between border-b border-bark/15 pb-2">
+              <span className="font-(--font-serif-story) text-base font-bold text-bark">
+                樹洞筆記本
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="關閉筆記本"
+                className="cursor-pointer rounded-lg border border-bark/20 bg-white/70 p-1 text-bark transition hover:bg-white"
+              >
+                <CloseIcon className="size-4" />
+              </button>
+            </div>
+            <ChecklistPanel
+              compactDrawer
+              activeTab={scrollTab}
+              foundItemIds={foundItemIds}
+              discoveredEggIds={discoveredEggIds}
+              discoveredSecretIds={discoveredSecretIds}
+              unlockedClueIds={unlockedClueIds}
+              selectedItemId={selectedItemId}
+              heldItemId={heldItemId}
+              gameMode={gameMode}
+              targetItemId={targetItemId}
+              volume={volume}
+              muted={muted}
+              onChangeTab={setScrollTab}
+              onSelectItem={(item) => setSelectedItemId(item.id)}
+              onToggleHoldItem={handleToggleHoldItem}
+              onRequestHintForItem={(item) => {
+                triggerHintForItem(item);
+                setMobileDrawerOpen(false);
+              }}
+              onTriggerTrueEnding={() => {
+                setMobileDrawerOpen(false);
+                handleNavigateScene("cave");
+                setShowBossBattle(true);
+              }}
+              onChangeVolume={handleChangeVolume}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Door-Closing Struggle Event */}
+      {showDoorStruggle && (
+        <DoorStruggleOverlay
+          initialProgress={doorReinforced ? 48 : 35}
+          onClosed={() => {
+            setShowDoorStruggle(false);
+            setDoorMonsterOpen(false);
+            setDoorKnocking(false);
+            setDoorReinforced(false);
+            unlockTruthClue("shadow-identity");
+            showScrollSpeech({
+              x: 35.5,
+              y: 43,
+              title: "成功關上木門",
+              text: "你用力把木門關上並扣緊門栓，外頭的黑影不甘心地抓撓幾下後消失在夜雪中……等等，他剛才好像在喊『快出來』？",
+              tone: "dark",
+            });
+          }}
+          onFailed={() => {
+            setShowDoorStruggle(false);
+            setDoorReinforced(false);
+            setShowChaseGame(true);
+          }}
+        />
+      )}
+
+      {/* 2D Night Forest Chase Minigame */}
+      {showChaseGame && (
+        <ChaseMinigame
+          onEscaped={() => {
+            setShowChaseGame(false);
+            setDoorMonsterOpen(false);
+            setDoorKnocking(false);
+            unlockTruthClue("shadow-identity");
+            showScrollSpeech({
+              x: 35.5,
+              y: 43,
+              title: "平安逃回樹洞",
+              text: "喘著氣把木門反鎖了……但剛才在雪林裡追著你的黑影，為什麼一直伸手想拉住你的衣角？",
+              tone: "dark",
+            });
+          }}
+          onGiveUp={() => {
+            setShowChaseGame(false);
+            setDoorMonsterOpen(false);
+            setDoorKnocking(false);
+            setCorpsesEndingReason(
+              "你在黑夜雪林裡放棄了奔跑，被過去的玩家們拖進了寒冷的深處……",
+            );
+          }}
+        />
+      )}
+
+      {/* 30-click dark fairytale interruption modal */}
+      {showDarkModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dark-modal-title"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#0d0303]/90 p-6 backdrop-blur-sm"
+        >
+          <div className="relative flex w-full max-w-2xl flex-col items-center rounded-2xl border border-[#7a1212]/60 bg-gradient-to-b from-[#1a0909] to-[#0f0404] px-6 py-8 text-center shadow-[0_0_70px_rgba(140,15,15,0.45)] sm:px-8 sm:py-10">
+            <img
+              src={SCENE_ASSETS.elfRotten}
+              alt="腐爛的馬許"
+              draggable={false}
+              className="mb-4 h-52 w-auto object-contain drop-shadow-[0_0_28px_rgba(160,18,18,0.55)] sm:h-64"
+            />
+            <div className="relative">
+              <h2
+                id="dark-modal-title"
+                className="blood-text font-(--font-serif-story) text-3xl font-black tracking-wider sm:text-4xl lg:text-5xl"
+              >
+                人類，你不會覺得你走得了吧？
+              </h2>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 overflow-visible"
+              >
+                <span
+                  style={{ left: "12%", width: "6px", height: "14px", animationDelay: "0s" }}
+                  className="blood-drip"
+                />
+                <span
+                  style={{ left: "34%", width: "7px", height: "16px", animationDelay: "0.7s" }}
+                  className="blood-drip"
+                />
+                <span
+                  style={{ left: "58%", width: "6px", height: "14px", animationDelay: "1.4s" }}
+                  className="blood-drip"
+                />
+                <span
+                  style={{ left: "82%", width: "7px", height: "16px", animationDelay: "2.1s" }}
+                  className="blood-drip"
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowDarkModal(false)}
+              className="mt-12 cursor-pointer rounded-lg border border-[#8c1212]/50 bg-[#290b0b]/80 px-5 py-2 font-(--font-serif-story) text-xs font-semibold tracking-widest text-[#d4a3a3] transition hover:border-[#b31919] hover:bg-[#3d0e0e] hover:text-[#f2d0d0]"
+            >
+              ……繼續留在樹洞裡
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Victory storybook modal */}
+      {showVictoryModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="victory-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-bark/45 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-2xl border-2 border-amber-warm/40 bg-parchment p-6 text-center shadow-2xl">
+            <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-amber-glow/30 text-amber-warm">
+              <SparkleIcon className="size-6" />
+            </div>
+            <h2
+              id="victory-title"
+              className="mt-3 font-(--font-serif-story) text-2xl font-bold text-bark"
+            >
+              過冬清單全部收齊！
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-bark-soft">
+              馬許端起熱可可向你道謝，熟睡的小老鼠也安心地翻了個身。樹洞已經準備好迎接溫暖的雪夜了！
+            </p>
+
+            <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl border border-bark/10 bg-white/60 p-3 text-center">
+              <div>
+                <div className="text-[11px] text-bark-soft">完成時間</div>
+                <div className="mt-0.5 font-mono text-base font-bold text-bark">
+                  {formatTime(elapsedSeconds)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-bark-soft">使用提示</div>
+                <div className="mt-0.5 font-mono text-base font-bold text-bark">
+                  {hintsUsed} 次
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-bark-soft">發現彩蛋</div>
+                <div className="mt-0.5 font-mono text-base font-bold text-amber-warm">
+                  {discoveredEggIds.size + discoveredSecretIds.size}/
+                  {EASTER_EGGS.length + SECRET_EGGS.length}
+                </div>
+              </div>
+            </div>
+
+            {/* Earned Storybook Badges */}
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+              {hintsUsed === 0 && (
+                <span className="rounded-full border border-pine/30 bg-pine/12 px-2.5 py-0.5 text-[11px] font-semibold text-pine">
+                  ★ 零提示神探
+                </span>
+              )}
+              {elapsedSeconds <= 60 && (
+                <span className="rounded-full border border-amber-warm/40 bg-amber-glow/25 px-2.5 py-0.5 text-[11px] font-semibold text-bark">
+                  ⚡ 閃電尋寶手
+                </span>
+              )}
+              {discoveredEggIds.size === EASTER_EGGS.length &&
+                discoveredSecretIds.size === SECRET_EGGS.length && (
+                  <span className="rounded-full border border-toadstool/35 bg-toadstool/12 px-2.5 py-0.5 text-[11px] font-semibold text-toadstool">
+                    ✨ 彩蛋全收藏家
+                  </span>
+                )}
+              {gameMode === "targeted" && (
+                <span className="rounded-full border border-bark/25 bg-white/75 px-2.5 py-0.5 text-[11px] font-semibold text-bark">
+                  🎯 點名達人
+                </span>
+              )}
+            </div>
+
+            {bestSeconds !== null && (
+              <p className="mt-2.5 text-xs text-pine">
+                歷史最快紀錄：{formatTime(bestSeconds)}
+              </p>
+            )}
+
+            <p className="mt-2 text-xs text-toadstool/85">
+              {unlockedClueIds.size >= TRUTH_CLUES.length
+                ? "你已集齊所有異樣線索，可以選擇揭穿樹洞的真相。"
+                : `異樣筆記進度：${unlockedClueIds.size}/${TRUTH_CLUES.length}（試著手持道具與場景互動）`}
+            </p>
+
+            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+              {unlockedClueIds.size >= TRUTH_CLUES.length && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowVictoryModal(false);
+                    handleNavigateScene("cave");
+                    setShowBossBattle(true);
+                  }}
+                  className="cursor-pointer rounded-xl bg-toadstool px-4 py-2 text-sm font-bold text-parchment shadow transition hover:bg-toadstool/90"
+                >
+                  揭穿真相・進入法陣山洞
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowVictoryModal(false)}
+                className="cursor-pointer rounded-xl border border-bark/20 bg-white/75 px-4 py-2 text-sm font-semibold text-bark transition hover:bg-white"
+              >
+                繼續逛樹洞
+              </button>
+              <button
+                type="button"
+                onClick={() => resetWithLoopMemory("cage")}
+                className="cursor-pointer rounded-xl bg-pine px-4 py-2 text-sm font-semibold text-parchment shadow-xs transition hover:bg-pine/90"
+              >
+                留在樹洞過冬（重開）
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sewn Storybook Last Pages Modal */}
+      {showSewnBookModal && (
+        <SewnBookModal onClose={() => setShowSewnBookModal(false)} />
+      )}
+
+      {/* Final Boss Battle inside Ritual Cave (Mash Route) */}
+      {showBossBattle && (
+        <BossBattleModal
+          loopCount={loopMemory.loopCount}
+          canMaroRevive={loopMemory.clearedMaroBoss}
+          onVictory={() => {
+            setShowBossBattle(false);
+            setCaveShattered(true);
+            setShowGoodEnding(true);
+          }}
+          onDefeat={(reasonText) => {
+            setShowBossBattle(false);
+            setCorpsesEndingReason(reasonText);
+          }}
+        />
+      )}
+
+      {/* Maro Route: Soul Resonance & Memory Chain Purification */}
+      {showMaroBattle && (
+        <MaroBattleModal
+          loopCount={loopMemory.loopCount}
+          onVictory={() => {
+            setLoopMemory((prev) => markMaroBossCleared(prev));
+            setShowMaroBattle(false);
+            setCaveShattered(true);
+            setShowMaroEnding(true);
+          }}
+          onDefeat={(reasonText) => {
+            setShowMaroBattle(false);
+            setCorpsesEndingReason(reasonText);
+          }}
+        />
+      )}
+
+      {/* Good Ending: Smiling Farewell & Winter Ends */}
+      {showGoodEnding && (
+        <GoodEndingModal
+          loopCount={loopMemory.loopCount}
+          elapsedSeconds={elapsedSeconds}
+          onRestart={() => resetWithLoopMemory("good")}
+        />
+      )}
+
+      {/* Maro True Ending: Spring Sunlight */}
+      {showMaroEnding && (
+        <MaroEndingModal
+          loopCount={loopMemory.loopCount}
+          elapsedSeconds={elapsedSeconds}
+          onRestart={() => resetWithLoopMemory("good")}
+        />
+      )}
+
+      {/* Bad Ending: Countless Failed Loop Corpses */}
+      {corpsesEndingReason && (
+        <CorpsesEndingModal
+          loopCount={loopMemory.loopCount}
+          reasonText={corpsesEndingReason}
+          onNextLoop={() => resetWithLoopMemory("corpses")}
+        />
+      )}
+    </div>
+  );
+}
