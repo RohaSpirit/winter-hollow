@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import type { PlayerGender } from "@/types";
 
 interface ChaseMinigameProps {
+  playerGender?: PlayerGender;
   onEscaped: () => void;
   onGiveUp: () => void;
 }
@@ -38,7 +40,76 @@ interface Star {
   phase: number;
 }
 
-export function ChaseMinigame({ onEscaped, onGiveUp }: ChaseMinigameProps) {
+function cutoutCornerBackground(img: HTMLImageElement): HTMLCanvasElement | null {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  if (w <= 0 || h <= 0) return null;
+
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  if (!octx) return null;
+
+  octx.drawImage(img, 0, 0);
+  const imageData = octx.getImageData(0, 0, w, h);
+  const data = imageData.data;
+
+  const bgR = data[0] ?? 255;
+  const bgG = data[1] ?? 255;
+  const bgB = data[2] ?? 255;
+
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+
+  const isBgLike = (idx: number) => {
+    const p = idx * 4;
+    const r = data[p] ?? 0;
+    const g = data[p + 1] ?? 0;
+    const b = data[p + 2] ?? 0;
+    const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+    return dist <= 70;
+  };
+
+  const enqueue = (x: number, y: number) => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    const idx = y * w + x;
+    if (visited[idx] || !isBgLike(idx)) return;
+    visited[idx] = 1;
+    queue[tail++] = idx;
+  };
+
+  for (let x = 0; x < w; x += 4) {
+    enqueue(x, 0);
+    enqueue(x, h - 1);
+  }
+  for (let y = 0; y < h; y += 4) {
+    enqueue(0, y);
+    enqueue(w - 1, y);
+  }
+
+  while (head < tail) {
+    const idx = queue[head++]!;
+    data[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    enqueue(x + 1, y);
+    enqueue(x - 1, y);
+    enqueue(x, y + 1);
+    enqueue(x, y - 1);
+  }
+
+  octx.putImageData(imageData, 0, 0);
+  return off;
+}
+
+export function ChaseMinigame({
+  playerGender = "boy",
+  onEscaped,
+  onGiveUp,
+}: ChaseMinigameProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [phase, setPhase] = useState<"playing" | "escaped" | "caught">("playing");
   const [secondsLeft, setSecondsLeft] = useState(SURVIVE_SECONDS);
@@ -144,6 +215,20 @@ export function ChaseMinigame({ onEscaped, onGiveUp }: ChaseMinigameProps) {
       runCycle: 0,
     };
 
+    const imgPlayer = new Image();
+    imgPlayer.src =
+      playerGender === "girl"
+        ? SCENE_ASSETS.playerSpriteGirl
+        : SCENE_ASSETS.playerSpriteBoy;
+    let playerCutout: HTMLCanvasElement | null = null;
+    if (imgPlayer.complete && imgPlayer.naturalWidth > 0) {
+      playerCutout = cutoutCornerBackground(imgPlayer);
+    } else {
+      imgPlayer.onload = () => {
+        playerCutout = cutoutCornerBackground(imgPlayer);
+      };
+    }
+
     const obstacles: Obstacle[] = [];
     let rafId = 0;
 
@@ -198,82 +283,26 @@ export function ChaseMinigame({ onEscaped, onGiveUp }: ChaseMinigameProps) {
         ctx.scale(1.12, 0.68);
       }
 
-      // Legs
-      const legSwing = grounded ? Math.sin(runCycle) * 11 : 6;
-      ctx.strokeStyle = "#3b526b";
-      ctx.lineWidth = 6.5;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(-4, -18);
-      ctx.lineTo(-4 + legSwing, -3);
-      ctx.moveTo(4, -18);
-      ctx.lineTo(4 - legSwing, -3);
-      ctx.stroke();
-
-      // Boots
-      ctx.fillStyle = "#6e472b";
-      ctx.beginPath();
-      ctx.arc(-4 + legSwing, -2, 4.5, 0, Math.PI * 2);
-      ctx.arc(4 - legSwing, -2, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Yellow sweater torso
-      ctx.fillStyle = "#e8b948";
-      ctx.strokeStyle = "#2b1d14";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(-13, -44, 26, 26, 9);
-      ctx.fill();
-      ctx.stroke();
-
-      // Flowing scarf tail
-      const scarfWave = Math.sin(runCycle * 1.3) * 4;
-      ctx.strokeStyle = "#c84b31";
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(-6, -42);
-      ctx.quadraticCurveTo(-22, -44 + scarfWave, -34, -36 - scarfWave);
-      ctx.stroke();
-      ctx.strokeStyle = "#6495a8";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(-14, -42 + scarfWave * 0.3);
-      ctx.lineTo(-26, -39 - scarfWave * 0.4);
-      ctx.stroke();
-
-      // Face
-      ctx.fillStyle = "#f9dec9";
-      ctx.beginPath();
-      ctx.arc(2, -52, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#2b1d14";
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-
-      // Determined eye
-      ctx.fillStyle = "#2b1d14";
-      ctx.beginPath();
-      ctx.arc(7, -53, 2.1, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Mushroom cap
-      ctx.fillStyle = "#d44b32";
-      ctx.strokeStyle = "#2b1d14";
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(-22, -55);
-      ctx.quadraticCurveTo(0, -86, 24, -55);
-      ctx.quadraticCurveTo(0, -50, -22, -55);
-      ctx.fill();
-      ctx.stroke();
-
-      // White mushroom spots
-      ctx.fillStyle = "#f8eedb";
-      ctx.beginPath();
-      ctx.arc(-8, -64, 3.6, 0, Math.PI * 2);
-      ctx.arc(6, -68, 4.2, 0, Math.PI * 2);
-      ctx.arc(14, -60, 2.8, 0, Math.PI * 2);
-      ctx.fill();
+      const bounce = grounded ? Math.abs(Math.sin(runCycle)) * 4 : 0;
+      const pSprite =
+        playerCutout ??
+        (imgPlayer.complete && imgPlayer.naturalWidth > 0 ? imgPlayer : null);
+      if (pSprite) {
+        const sprW =
+          pSprite instanceof HTMLCanvasElement
+            ? pSprite.width
+            : pSprite.naturalWidth;
+        const sprH =
+          pSprite instanceof HTMLCanvasElement
+            ? pSprite.height
+            : pSprite.naturalHeight;
+        const drawH = 74;
+        const drawW = drawH * (sprW / Math.max(1, sprH));
+        ctx.imageSmoothingEnabled = false;
+        ctx.shadowColor = "rgba(251, 191, 36, 0.45)";
+        ctx.shadowBlur = 10;
+        ctx.drawImage(pSprite, -drawW / 2, -drawH - bounce, drawW, drawH);
+      }
 
       ctx.restore();
     };
@@ -642,7 +671,7 @@ export function ChaseMinigame({ onEscaped, onGiveUp }: ChaseMinigameProps) {
 
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [runSeed]);
+  }, [playerGender, runSeed]);
 
   const handleRetry = () => {
     setHits(0);

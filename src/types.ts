@@ -1,3 +1,7 @@
+export type AppScreen = "title" | "character-select" | "intro" | "playing";
+
+export type PlayerGender = "boy" | "girl";
+
 export type SnowMode = "gentle" | "blizzard" | "calm";
 
 export type TimeOfDay = "day" | "night" | "dawn" | "dusk";

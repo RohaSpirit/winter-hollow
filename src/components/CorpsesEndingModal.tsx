@@ -1,16 +1,23 @@
 import { SCENE_ASSETS } from "@/data/sceneData";
+import type { PlayerGender } from "@/types";
 
 interface CorpsesEndingModalProps {
+  playerGender?: PlayerGender;
   loopCount: number;
   reasonText: string;
   onNextLoop: () => void;
 }
 
 export function CorpsesEndingModal({
+  playerGender = "boy",
   loopCount,
   reasonText,
   onNextLoop,
 }: CorpsesEndingModalProps) {
+  const isBoy = playerGender === "boy";
+  const imgSrc = isBoy
+    ? SCENE_ASSETS.endingBadCorpsesMale
+    : SCENE_ASSETS.endingBadCorpsesFemale;
   return (
     <div
       role="dialog"
@@ -24,8 +31,12 @@ export function CorpsesEndingModal({
         </span>
 
         <img
-          src={SCENE_ASSETS.endingBadCorpses}
-          alt="洞窟裡堆滿了無數輪迴失敗的自己"
+          src={imgSrc}
+          alt={
+            isBoy
+              ? "洞窟裡堆滿了無數輪迴失敗的少年"
+              : "洞窟裡堆滿了無數輪迴失敗的少女"
+          }
           draggable={false}
           className="mt-4 aspect-[4/3] max-h-[52vh] w-auto rounded-xl border border-white/10 object-contain shadow-2xl"
         />
@@ -41,7 +52,9 @@ export function CorpsesEndingModal({
           {reasonText}
         </p>
         <p className="mt-1.5 text-xs text-parchment/65">
-          提燈的光照亮了山壁深處——那些躺在雪泥與石堆裡的軀體，全都穿著和你一模一樣的外套。
+          {isBoy
+            ? "提燈的光照亮了山壁深處——那些躺在雪泥與石堆裡的軀體，全都抱著和你一模一樣的黃銅提燈。"
+            : "微弱的火光照亮了山壁深處——那些躺在雪泥與石堆裡的軀體，全都圍著和你一模一樣的格紋圍巾。"}
         </p>
 
         <div className="mt-5 flex justify-center">

@@ -1,6 +1,25 @@
-import type { LoopEndingKind, LoopMemory } from "@/types";
+import type { LoopEndingKind, LoopMemory, PlayerGender } from "@/types";
 
 const LOOP_MEMORY_KEY = "winter-hollow:loop-memory";
+const PLAYER_GENDER_KEY = "winter-hollow:player-gender";
+
+export function loadPlayerGender(): PlayerGender | null {
+  try {
+    const raw = window.localStorage.getItem(PLAYER_GENDER_KEY);
+    if (raw === "boy" || raw === "girl") return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePlayerGender(gender: PlayerGender): void {
+  try {
+    window.localStorage.setItem(PLAYER_GENDER_KEY, gender);
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const DEFAULT_MEMORY: LoopMemory = {
   loopCount: 1,

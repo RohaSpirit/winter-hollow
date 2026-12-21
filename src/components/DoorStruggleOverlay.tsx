@@ -7,15 +7,15 @@ interface DoorStruggleOverlayProps {
   onFailed: () => void;
 }
 
-const DEFAULT_INITIAL_PROGRESS = 42;
-const CLICK_BOOST = 7.2;
-const MONSTER_BASE_PUSH_PER_SEC = 21;
-const MONSTER_PANIC_EXTRA_PUSH = 6;
-const MONSTER_SURGE_EXTRA_PUSH = 11;
-const SURGE_CYCLE_SECONDS = 2.8;
-const SURGE_DURATION_SECONDS = 0.8;
-const GRACE_SECONDS = 0.75;
-const MAX_DURATION_SECONDS = 12.0;
+const DEFAULT_INITIAL_PROGRESS = 36;
+const CLICK_BOOST = 5.4;
+const MONSTER_BASE_PUSH_PER_SEC = 25;
+const MONSTER_PANIC_EXTRA_PUSH = 8;
+const MONSTER_SURGE_EXTRA_PUSH = 14;
+const SURGE_CYCLE_SECONDS = 2.3;
+const SURGE_DURATION_SECONDS = 0.95;
+const GRACE_SECONDS = 0.45;
+const MAX_DURATION_SECONDS = 10.5;
 
 export function DoorStruggleOverlay({
   initialProgress = DEFAULT_INITIAL_PROGRESS,

@@ -55,6 +55,7 @@ interface SceneStageProps {
   doorMonsterOpen: boolean;
   caveShattered: boolean;
   crossroadsLeftBlocked?: boolean;
+  graveSoulRevealed?: boolean;
   maroAwakened?: boolean;
   fishingMode?: boolean;
   hasGraveHint?: boolean;
@@ -118,6 +119,7 @@ export function SceneStage({
   doorMonsterOpen,
   caveShattered,
   crossroadsLeftBlocked = false,
+  graveSoulRevealed = false,
   maroAwakened = false,
   fishingMode = false,
   hasGraveHint = false,
@@ -825,15 +827,16 @@ export function SceneStage({
               ← 回到三岔路口
             </button>
 
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onInteractGraveSoul?.();
-              }}
-              style={{ left: "50%", top: "55%" }}
-              className="group absolute z-20 flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center focus:outline-none"
-            >
+            {(graveSoulRevealed || maroAwakened) && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onInteractGraveSoul?.();
+                }}
+                style={{ left: "50%", top: "55%" }}
+                className="animate-fade-in-story group absolute z-20 flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center focus:outline-none"
+              >
               <img
                 src={
                   maroAwakened
@@ -856,10 +859,11 @@ export function SceneStage({
                 }`}
               >
                 {maroAwakened
-                  ? "✨ 與馬羅共鳴（挑戰彩蛋 Boss 戰）"
+                  ? "✨ 與馬羅共鳴（進入馬羅線試煉）"
                   : "與無名靈魂對話"}
               </span>
-            </button>
+              </button>
+            )}
           </>
         )}
 

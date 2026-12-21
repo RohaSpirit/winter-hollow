@@ -16,6 +16,20 @@ let idleDrainScheduled = false;
 let backgroundWarmupStarted = false;
 
 /**
+ * 登入標題、選角與初醒劇情立即需要的關鍵素材
+ */
+export const CRITICAL_OPENING_ASSETS: readonly string[] = [
+  SCENE_ASSETS.openingNotebook,
+  SCENE_ASSETS.openingAltarDay,
+  SCENE_ASSETS.openingAltarNight,
+  SCENE_ASSETS.playerBoy,
+  SCENE_ASSETS.playerGirl,
+  SCENE_ASSETS.introWakeBlur,
+  SCENE_ASSETS.introWakeSnow,
+  SCENE_ASSETS.introMeetMash,
+];
+
+/**
  * 首屏進入樹洞時立即需要的關鍵圖層（配合 index.html 的 <link rel="preload">）
  */
 export const CRITICAL_HOLLOW_ASSETS: readonly string[] = [
@@ -75,11 +89,36 @@ const SCENE_ADJACENT_ASSETS: Record<SceneId, readonly string[]> = {
     SCENE_ASSETS.maroSpiritCalm,
     SCENE_ASSETS.maroSpiritCrying,
     SCENE_ASSETS.maroWarmSmile,
+    SCENE_ASSETS.maroPhase1,
+    SCENE_ASSETS.maroPhase2,
+    SCENE_ASSETS.maroPhase3,
+    SCENE_ASSETS.maroMemory1,
+    SCENE_ASSETS.maroMemory2,
+    SCENE_ASSETS.maroMemory3,
+    SCENE_ASSETS.maroMemory4,
+    SCENE_ASSETS.maroMemory5,
+    SCENE_ASSETS.maroMemory6,
   ],
   canyon: [
     SCENE_ASSETS.cave,
     SCENE_ASSETS.caveShattered,
     SCENE_ASSETS.sewnBook,
+    SCENE_ASSETS.unreachedPhase1,
+    SCENE_ASSETS.unreachedPhase2,
+    SCENE_ASSETS.unreachedPhase2Clock,
+    SCENE_ASSETS.unreachedPhase2Legion,
+    SCENE_ASSETS.unreachedPhase3,
+    SCENE_ASSETS.playerSpriteBoy,
+    SCENE_ASSETS.playerSpriteGirl,
+    SCENE_ASSETS.klotskiGateClosed,
+    SCENE_ASSETS.klotskiGateOpen,
+    SCENE_ASSETS.klotskiBoard,
+    SCENE_ASSETS.klotskiWatch,
+    SCENE_ASSETS.klotskiHBar,
+    SCENE_ASSETS.klotskiVBlue,
+    SCENE_ASSETS.klotskiVRed,
+    SCENE_ASSETS.klotskiSSnow,
+    SCENE_ASSETS.klotskiSHex,
   ],
   cave: [
     SCENE_ASSETS.bossHappy,
@@ -87,6 +126,8 @@ const SCENE_ADJACENT_ASSETS: Record<SceneId, readonly string[]> = {
     SCENE_ASSETS.bossReach,
     SCENE_ASSETS.bossPhase1,
     SCENE_ASSETS.bossPhase2,
+    SCENE_ASSETS.bossPhase3,
+    SCENE_ASSETS.bossSkillPhase3,
     SCENE_ASSETS.bossFarewell,
     SCENE_ASSETS.bossSigil,
     SCENE_ASSETS.bossSkillSlash,
@@ -100,6 +141,7 @@ const SCENE_ADJACENT_ASSETS: Record<SceneId, readonly string[]> = {
  * 其餘次要變體與結局素材（於背景閒置時低優先級預取）
  */
 const BACKGROUND_IDLE_ASSETS: readonly string[] = [
+  SCENE_ASSETS.worldMap,
   SCENE_ASSETS.baseBloodMoon,
   SCENE_ASSETS.baseMonster,
   SCENE_ASSETS.elfRotten,
@@ -270,10 +312,12 @@ export function startBackgroundAssetWarmup(): void {
   if (backgroundWarmupStarted || isSaveDataEnabled()) return;
   backgroundWarmupStarted = true;
 
-  void preloadAssets(CRITICAL_HOLLOW_ASSETS).then(() => {
-    prefetchAssets(SCENE_ADJACENT_ASSETS.hollow, true);
-    scheduleIdleTask(() => {
-      prefetchAssets(BACKGROUND_IDLE_ASSETS, false);
-    }, 2500);
+  void preloadAssets(CRITICAL_OPENING_ASSETS).then(() => {
+    void preloadAssets(CRITICAL_HOLLOW_ASSETS).then(() => {
+      prefetchAssets(SCENE_ADJACENT_ASSETS.hollow, true);
+      scheduleIdleTask(() => {
+        prefetchAssets(BACKGROUND_IDLE_ASSETS, false);
+      }, 2500);
+    });
   });
 }

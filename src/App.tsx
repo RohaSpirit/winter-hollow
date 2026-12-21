@@ -1,18 +1,33 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  AreaRevealOverlay,
+  SCENE_REVEAL_INFO,
+  type RevealData,
+} from "@/components/AreaRevealOverlay";
 import { BossBattleModal } from "@/components/BossBattleModal";
+import { CaveGateCutscene } from "@/components/CaveGateCutscene";
+import { CaveKlotskiModal } from "@/components/CaveKlotskiModal";
+import { CharacterSelectScreen } from "@/components/CharacterSelectScreen";
 import { ChecklistPanel, type ScrollTab } from "@/components/ChecklistPanel";
 import { ChaseMinigame } from "@/components/ChaseMinigame";
 import { CorpsesEndingModal } from "@/components/CorpsesEndingModal";
+import { DarkEndingModal } from "@/components/DarkEndingModal";
 import { DoorStruggleOverlay } from "@/components/DoorStruggleOverlay";
 import { GoodEndingModal } from "@/components/GoodEndingModal";
 import { MaroBattleModal } from "@/components/MaroBattleModal";
 import { MaroEndingModal } from "@/components/MaroEndingModal";
+import { MaroMemoryCutscene } from "@/components/MaroMemoryCutscene";
 import { SewnBookModal } from "@/components/SewnBookModal";
+import { TitleScreen } from "@/components/TitleScreen";
+import { UnreachedGuardianModal } from "@/components/UnreachedGuardianModal";
+import { WakeUpIntroOverlay } from "@/components/WakeUpIntroOverlay";
+import { WorldMapModal } from "@/components/WorldMapModal";
 import {
   BookIcon,
   CloseIcon,
   LanternIcon,
   MagnifierIcon,
+  MapIcon,
   ResetIcon,
   SearchHintIcon,
   SettingsIcon,
@@ -32,9 +47,17 @@ import {
   SECRET_EGGS,
   TRUTH_CLUES,
 } from "@/data/sceneData";
+import { CRITICAL_HOLLOW_ASSETS, preloadAssets } from "@/lib/assetPreloader";
 import { audioEngine } from "@/lib/audio";
-import { loadLoopMemory, markMaroBossCleared, recordLoopReset } from "@/lib/loopMemory";
+import {
+  loadLoopMemory,
+  loadPlayerGender,
+  markMaroBossCleared,
+  recordLoopReset,
+  savePlayerGender,
+} from "@/lib/loopMemory";
 import type {
+  AppScreen,
   BurstEvent,
   ClueId,
   EasterEgg,
@@ -44,6 +67,7 @@ import type {
   GameMode,
   HiddenItem,
   LoopEndingKind,
+  PlayerGender,
   SceneAtmosphere,
   SceneHotspot,
   SceneId,
@@ -113,6 +137,15 @@ function loadBestSeconds(): number | null {
 }
 
 export function App() {
+  const [screen, setScreen] = useState<AppScreen>("title");
+  const [areaReveal, setAreaReveal] = useState<RevealData | null>(null);
+  const [showWorldMap, setShowWorldMap] = useState(false);
+  const [visitedScenes, setVisitedScenes] = useState<Set<SceneId>>(
+    () => new Set(["hollow"]),
+  );
+  const [playerGender, setPlayerGender] = useState<PlayerGender>(
+    () => loadPlayerGender() ?? "boy",
+  );
   const [foundItemIds, setFoundItemIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -169,9 +202,17 @@ export function App() {
   const [showChaseGame, setShowChaseGame] = useState(false);
   const [showSewnBookModal, setShowSewnBookModal] = useState(false);
   const [showBossBattle, setShowBossBattle] = useState(false);
+  const [showUnreachedGuardian, setShowUnreachedGuardian] = useState(false);
+  const [unreachedCleared, setUnreachedCleared] = useState(false);
+  const [showCaveGateCutscene, setShowCaveGateCutscene] = useState(false);
+  const [caveGateIntroSeen, setCaveGateIntroSeen] = useState(false);
+  const [showCaveKlotski, setShowCaveKlotski] = useState(false);
+  const [caveKlotskiSolved, setCaveKlotskiSolved] = useState(false);
   const [showMaroBattle, setShowMaroBattle] = useState(false);
+  const [showMaroMemory, setShowMaroMemory] = useState(false);
   const [showGoodEnding, setShowGoodEnding] = useState(false);
   const [showMaroEnding, setShowMaroEnding] = useState(false);
+  const [showDarkEnding, setShowDarkEnding] = useState(false);
   const [corpsesEndingReason, setCorpsesEndingReason] = useState<string | null>(
     null,
   );
@@ -181,6 +222,8 @@ export function App() {
   const [fishingMode, setFishingMode] = useState(false);
   const [hasGraveHint, setHasGraveHint] = useState(false);
   const [hasSnowKey, setHasSnowKey] = useState(false);
+  const [graveInspectCount, setGraveInspectCount] = useState(0);
+  const [graveSoulRevealed, setGraveSoulRevealed] = useState(false);
   const [maroAwakened, setMaroAwakened] = useState(false);
   const [caughtFishingIds, setCaughtFishingIds] = useState<Set<string>>(
     () => new Set(),
@@ -230,12 +273,12 @@ export function App() {
   const targetItemId = targetItem?.id ?? null;
 
   useEffect(() => {
-    if (isComplete) return;
+    if (screen !== "playing" || isComplete) return;
     const id = window.setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isComplete]);
+  }, [screen, isComplete]);
 
   const showScrollSpeech = useCallback(
     (next: Omit<FloatingSpeech, "id">) => {
@@ -250,6 +293,7 @@ export function App() {
 
   // Automatic 2-minute day/night cycle with a 15-second pre-night warning banner
   useEffect(() => {
+    if (screen !== "playing") return;
     const id = window.setInterval(() => {
       cycleSecondsRef.current += 1;
       const secs = cycleSecondsRef.current;
@@ -268,9 +312,9 @@ export function App() {
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [atmosphere.timeOfDay]);
+  }, [screen, atmosphere.timeOfDay]);
 
-  // Nighttime outdoor door knock event
+  // Nighttime outdoor door knock event (only inside the tree hollow while playing)
   useEffect(() => {
     if (atmosphere.timeOfDay !== "night") {
       setDoorKnocking(false);
@@ -279,7 +323,10 @@ export function App() {
       return;
     }
     setDoorOpen(false);
-    if (doorMonsterOpen) return;
+    if (screen !== "playing" || activeScene !== "hollow" || doorMonsterOpen) {
+      setDoorKnocking(false);
+      return;
+    }
 
     const triggerKnock = () => {
       setDoorKnocking(true);
@@ -299,16 +346,23 @@ export function App() {
       window.clearTimeout(firstTimer);
       window.clearInterval(repeatTimer);
     };
-  }, [atmosphere.timeOfDay, doorMonsterOpen, showScrollSpeech]);
+  }, [activeScene, atmosphere.timeOfDay, doorMonsterOpen, screen, showScrollSpeech]);
 
   // Transition to door-closing struggle 0.65s after opening the door to the monster
   useEffect(() => {
-    if (!doorMonsterOpen || atmosphere.timeOfDay !== "night") return;
+    if (
+      screen !== "playing" ||
+      activeScene !== "hollow" ||
+      !doorMonsterOpen ||
+      atmosphere.timeOfDay !== "night"
+    ) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       setShowDoorStruggle(true);
     }, 650);
     return () => window.clearTimeout(timer);
-  }, [atmosphere.timeOfDay, doorMonsterOpen]);
+  }, [activeScene, atmosphere.timeOfDay, doorMonsterOpen, screen]);
 
   const triggerBurst = useCallback(
     (x: number, y: number, kind: BurstEvent["kind"]) => {
@@ -754,8 +808,51 @@ export function App() {
     });
   }, [showScrollSpeech]);
 
+  const triggerAreaReveal = useCallback((scene: SceneId) => {
+    const info = SCENE_REVEAL_INFO[scene];
+    setAreaReveal({
+      id: Date.now() + Math.random(),
+      variant: "area",
+      title: info.title,
+      subtitle: info.subtitle,
+    });
+  }, []);
+
+  const prevRevealSceneRef = useRef<SceneId | null>(null);
+  useEffect(() => {
+    if (screen !== "playing") {
+      prevRevealSceneRef.current = null;
+      setAreaReveal(null);
+      return;
+    }
+    if (prevRevealSceneRef.current !== activeScene) {
+      prevRevealSceneRef.current = activeScene;
+      setVisitedScenes((prev) => {
+        if (prev.has(activeScene)) return prev;
+        const next = new Set(prev);
+        next.add(activeScene);
+        return next;
+      });
+      triggerAreaReveal(activeScene);
+    }
+  }, [screen, activeScene, triggerAreaReveal]);
+
   const handleNavigateScene = useCallback(
-    (scene: SceneId) => {
+    (scene: SceneId, bypassCaveGate = false) => {
+      if (scene === "cave" && !bypassCaveGate) {
+        if (!unreachedCleared) {
+          setShowUnreachedGuardian(true);
+          return;
+        }
+        if (!caveKlotskiSolved) {
+          if (!caveGateIntroSeen) {
+            setShowCaveGateCutscene(true);
+          } else {
+            setShowCaveKlotski(true);
+          }
+          return;
+        }
+      }
       audioEngine.playEggSound(scene === "cave" ? "lullaby" : "snow");
       if (scene !== "lake") setFishingMode(false);
       setActiveScene(scene);
@@ -812,7 +909,13 @@ export function App() {
         });
       }
     },
-    [loopMemory.loopCount, showScrollSpeech],
+    [
+      caveGateIntroSeen,
+      caveKlotskiSolved,
+      loopMemory.loopCount,
+      showScrollSpeech,
+      unreachedCleared,
+    ],
   );
 
   const handleTriggerForestHotspot = useCallback(
@@ -920,6 +1023,24 @@ export function App() {
         text = `其中一個雪人腳邊寫著：「第 ${loopMemory.loopCount - 1} 輪，撐了 ${loopMemory.lastDeathSeconds} 秒」……那正是上一輪的你。`;
       }
 
+      if (scene === "grave") {
+        const nextCount = graveInspectCount + 1;
+        setGraveInspectCount(nextCount);
+        if (!graveSoulRevealed && nextCount >= 2) {
+          setGraveSoulRevealed(true);
+          audioEngine.playEggSound("lullaby");
+          triggerBurst(50, 55, "egg");
+          showScrollSpeech({
+            x: 50,
+            y: 55,
+            title: "墓碑後的微光",
+            text: `${text}——一縷冰藍的靈光突然從墓碑後方緩緩浮現，一個小小的無名靈魂出現在風雪中！`,
+            tone: "egg",
+          });
+          return;
+        }
+      }
+
       const useDarkTone = isNight || scene === "cave";
       audioEngine.playEggSound(useDarkTone ? "lullaby" : "snow");
       triggerBurst(hotspot.x, hotspot.y, "egg");
@@ -934,11 +1055,15 @@ export function App() {
     [
       atmosphere.timeOfDay,
       canyonWoodClicks,
+      caveKlotskiSolved,
+      graveInspectCount,
+      graveSoulRevealed,
       handleNavigateScene,
       loopMemory.lastDeathSeconds,
       loopMemory.loopCount,
       showScrollSpeech,
       triggerBurst,
+      unreachedCleared,
       unlockedClueIds.size,
     ],
   );
@@ -971,6 +1096,60 @@ export function App() {
   );
 
   const handleQuickHint = useCallback(() => {
+    if (activeScene !== "hollow") {
+      audioEngine.playHintPing();
+      setHintsUsed((prev) => prev + 1);
+
+      let title = "探索提示";
+      let text = "試著點擊場景中的線索與路口標誌。";
+
+      if (activeScene === "forest") {
+        title = "門外雪林・提示";
+        text =
+          "可以點擊雪地腳印、結冰小溪或松果雪人調查線索，或點擊右側「前往三岔路口」繼續深入森林。";
+      } else if (activeScene === "crossroads") {
+        title = "雪林三岔路・提示";
+        text = canyonUnlocked
+          ? "三條道路皆已暢通：可前往「冬湖」釣魚、前往「無名者之墓」尋找靈魂，或進入「雪人峽谷」。"
+          : "左側通往雪人峽谷的路被倒木擋住了，試著連續點擊倒木兩下將它破開，或先前往「冬湖」與「無名者之墓」。";
+      } else if (activeScene === "lake") {
+        title = "冬湖・提示";
+        text = hasSnowKey
+          ? "你已經釣到「冰晶雪花鑰匙」了！可以回到三岔路口前往「無名者之墓」。"
+          : "點擊湖邊的釣竿開始釣魚，試著從結冰的湖水中釣出特別的「冰晶雪花鑰匙」。";
+      } else if (activeScene === "grave") {
+        title = "無名者之墓・提示";
+        if (maroAwakened) {
+          text = "馬羅已經喚醒！點擊他發光的靈魂，即可進入「馬羅線三階段靈魂共鳴試煉」。";
+        } else if (graveSoulRevealed) {
+          text = hasSnowKey
+            ? "你身上帶著「冰晶雪花鑰匙」，快點擊無名小幽靈喚醒他的記憶吧！"
+            : "點擊現身的無名小幽靈對話，他遺失的名字似乎與「冬湖」的某把鑰匙有關。";
+        } else {
+          text = "墓碑前目前空無一人……試著點擊「無名者的墓碑」或墓前的花束與雪地調查兩次，看看會發生什麼事。";
+        }
+      } else if (activeScene === "canyon") {
+        title = "雪人峽谷・提示";
+        text = caveKlotskiSolved
+          ? "洞口石門已開啟，點擊盡頭的「幽暗山洞入口」即可進入永冬祭壇。"
+          : unreachedCleared
+            ? "未至者已讓出道路，點擊盡頭的「幽暗山洞入口」解開洞口符文石鎖即可進入祭壇。"
+            : "點擊盡頭的「幽暗山洞入口」，通過峽谷守關者「未至者」的考驗就能前往祭壇。";
+      } else if (activeScene === "cave") {
+        title = "永冬祭壇・提示";
+        text = "點擊山洞中央發光的永冬法陣與巨大懷錶，揭開馬許的執念並迎向最終決戰！";
+      }
+
+      showScrollSpeech({
+        x: 50,
+        y: 45,
+        title,
+        text,
+        tone: "hint",
+      });
+      return;
+    }
+
     const selectedUnfound =
       gameMode === "targeted"
         ? targetItem
@@ -980,9 +1159,32 @@ export function App() {
     const target =
       selectedUnfound ??
       HIDDEN_ITEMS.find((item) => !foundItemIds.has(item.id));
-    if (!target) return;
+    if (!target) {
+      showScrollSpeech({
+        x: 35.5,
+        y: 45,
+        title: "樹洞過冬準備就緒",
+        text: "清單上的過冬物品都找齊了！你可以點擊左側「木門」踏出雪林，或檢視「異樣筆記」尋找真相。",
+        tone: "hint",
+      });
+      return;
+    }
     triggerHintForItem(target);
-  }, [foundItemIds, gameMode, selectedItemId, targetItem, triggerHintForItem]);
+  }, [
+    activeScene,
+    canyonUnlocked,
+    foundItemIds,
+    gameMode,
+    graveSoulRevealed,
+    hasSnowKey,
+    maroAwakened,
+    selectedItemId,
+    showScrollSpeech,
+    targetItem,
+    triggerHintForItem,
+    unreachedCleared,
+    caveKlotskiSolved,
+  ]);
 
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -1098,9 +1300,17 @@ export function App() {
       setShowChaseGame(false);
       setShowSewnBookModal(false);
       setShowBossBattle(false);
+      setShowUnreachedGuardian(false);
+      setUnreachedCleared(false);
+      setShowCaveGateCutscene(false);
+      setCaveGateIntroSeen(false);
+      setShowCaveKlotski(false);
+      setCaveKlotskiSolved(false);
       setShowMaroBattle(false);
+      setShowMaroMemory(false);
       setShowGoodEnding(false);
       setShowMaroEnding(false);
+      setShowDarkEnding(false);
       setCorpsesEndingReason(null);
       setCaveShattered(false);
       setCanyonUnlocked(false);
@@ -1108,6 +1318,8 @@ export function App() {
       setFishingMode(false);
       setHasGraveHint(false);
       setHasSnowKey(false);
+      setGraveInspectCount(0);
+      setGraveSoulRevealed(false);
       setMaroAwakened(false);
       setCaughtFishingIds(new Set());
       setActiveScene("hollow");
@@ -1182,6 +1394,56 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleQuickHint, handleToggleMute, showChaseGame]);
 
+  const handleEnterHollowFromOpening = useCallback(() => {
+    void preloadAssets(CRITICAL_HOLLOW_ASSETS);
+    setScreen("playing");
+  }, []);
+
+  if (screen === "title") {
+    return (
+      <TitleScreen
+        muted={muted}
+        onToggleMute={handleToggleMute}
+        onStartNewJourney={() => {
+          audioEngine.playHintPing();
+          if (!muted) {
+            audioEngine.setAmbience(true);
+            setAmbienceOn(true);
+          }
+          setScreen("character-select");
+        }}
+      />
+    );
+  }
+
+  if (screen === "character-select") {
+    return (
+      <CharacterSelectScreen
+        initialGender={playerGender}
+        onBack={() => setScreen("title")}
+        onConfirm={(gender) => {
+          audioEngine.playFindChime(1);
+          savePlayerGender(gender);
+          setPlayerGender(gender);
+          void preloadAssets(CRITICAL_HOLLOW_ASSETS);
+          setScreen("intro");
+        }}
+      />
+    );
+  }
+
+  if (screen === "intro") {
+    return (
+      <WakeUpIntroOverlay
+        gender={playerGender}
+        onComplete={() => {
+          audioEngine.playWoodTap();
+          handleEnterHollowFromOpening();
+        }}
+      />
+    );
+  }
+
   return (
     <div
       style={
@@ -1244,10 +1506,19 @@ export function App() {
         <div className="pointer-events-auto relative flex items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setShowWorldMap(true)}
+            title="開啟世界地圖"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-2.5 py-1.5 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea]"
+          >
+            <MapIcon className="size-3.5 text-pine" />
+            <span className="hidden sm:inline">地圖</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleQuickHint}
-            disabled={isComplete}
-            title="顯示提示（快捷鍵 H）"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-1.5 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea] disabled:cursor-not-allowed disabled:opacity-45"
+            title="顯示目前場景提示（快捷鍵 H）"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-1.5 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea]"
           >
             <SearchHintIcon className="size-3.5 text-amber-warm" />
             <span>提示</span>
@@ -1380,6 +1651,16 @@ export function App() {
               <hr className="my-0.5 border-bark/15" />
               <button
                 type="button"
+                onClick={() => {
+                  setShowSettings(false);
+                  setScreen("title");
+                }}
+                className="cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-bark transition hover:bg-amber-glow/25"
+              >
+                回到標題畫面
+              </button>
+              <button
+                type="button"
                 onClick={handleReset}
                 className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold text-toadstool transition hover:bg-toadstool/10"
               >
@@ -1399,6 +1680,12 @@ export function App() {
             style={{ containerType: "size" }}
             className="relative flex size-full items-center justify-center"
           >
+            {areaReveal && (
+              <AreaRevealOverlay
+                reveal={areaReveal}
+                onDone={() => setAreaReveal(null)}
+              />
+            )}
             <SceneStage
               activeScene={activeScene}
               foundItemIds={foundItemIds}
@@ -1427,6 +1714,7 @@ export function App() {
               }
               caveShattered={caveShattered}
               crossroadsLeftBlocked={!canyonUnlocked}
+              graveSoulRevealed={graveSoulRevealed}
               maroAwakened={maroAwakened}
               fishingMode={fishingMode}
               hasGraveHint={hasGraveHint}
@@ -1624,6 +1912,7 @@ export function App() {
       {/* 2D Night Forest Chase Minigame */}
       {showChaseGame && (
         <ChaseMinigame
+          playerGender={playerGender}
           onEscaped={() => {
             setShowChaseGame(false);
             setDoorMonsterOpen(false);
@@ -1823,10 +2112,57 @@ export function App() {
         <SewnBookModal onClose={() => setShowSewnBookModal(false)} />
       )}
 
+      {/* Canyon Guardian: The Unreached (3 Stages) */}
+      {showUnreachedGuardian && (
+        <UnreachedGuardianModal
+          playerGender={playerGender}
+          onPass={() => {
+            setUnreachedCleared(true);
+            setShowUnreachedGuardian(false);
+            if (!caveKlotskiSolved) {
+              if (!caveGateIntroSeen) {
+                setShowCaveGateCutscene(true);
+              } else {
+                setShowCaveKlotski(true);
+              }
+            } else {
+              handleNavigateScene("cave");
+            }
+          }}
+          onRetreat={() => setShowUnreachedGuardian(false)}
+        />
+      )}
+
+      {/* Cave Entrance Sealed Gate Cutscene */}
+      {showCaveGateCutscene && (
+        <CaveGateCutscene
+          playerGender={playerGender}
+          onStartPuzzle={() => {
+            setCaveGateIntroSeen(true);
+            setShowCaveGateCutscene(false);
+            setShowCaveKlotski(true);
+          }}
+          onRetreat={() => setShowCaveGateCutscene(false)}
+        />
+      )}
+
+      {/* Cave Entrance Klotski Stone Seal Puzzle */}
+      {showCaveKlotski && (
+        <CaveKlotskiModal
+          onSolved={() => {
+            setCaveKlotskiSolved(true);
+            setShowCaveKlotski(false);
+            handleNavigateScene("cave", true);
+          }}
+          onClose={() => setShowCaveKlotski(false)}
+        />
+      )}
+
       {/* Final Boss Battle inside Ritual Cave (Mash Route) */}
       {showBossBattle && (
         <BossBattleModal
           loopCount={loopMemory.loopCount}
+          playerGender={playerGender}
           canMaroRevive={loopMemory.clearedMaroBoss}
           onVictory={() => {
             setShowBossBattle(false);
@@ -1847,12 +2183,26 @@ export function App() {
           onVictory={() => {
             setLoopMemory((prev) => markMaroBossCleared(prev));
             setShowMaroBattle(false);
-            setCaveShattered(true);
-            setShowMaroEnding(true);
+            setShowMaroMemory(true);
           }}
           onDefeat={(reasonText) => {
             setShowMaroBattle(false);
             setCorpsesEndingReason(reasonText);
+          }}
+        />
+      )}
+
+      {/* Maro Death Memories (6 Scenes + Final Choice) */}
+      {showMaroMemory && (
+        <MaroMemoryCutscene
+          onChooseTrueEnding={() => {
+            setShowMaroMemory(false);
+            setCaveShattered(true);
+            setShowMaroEnding(true);
+          }}
+          onChooseDarkEnding={() => {
+            setShowMaroMemory(false);
+            setShowDarkEnding(true);
           }}
         />
       )}
@@ -1869,18 +2219,39 @@ export function App() {
       {/* Maro True Ending: Spring Sunlight */}
       {showMaroEnding && (
         <MaroEndingModal
+          playerGender={playerGender}
           loopCount={loopMemory.loopCount}
           elapsedSeconds={elapsedSeconds}
           onRestart={() => resetWithLoopMemory("good")}
         />
       )}
 
+      {/* Dark Ending: Inherit the Pocket Watch */}
+      {showDarkEnding && (
+        <DarkEndingModal
+          playerGender={playerGender}
+          loopCount={loopMemory.loopCount}
+          onRestart={() => resetWithLoopMemory("cage")}
+        />
+      )}
+
       {/* Bad Ending: Countless Failed Loop Corpses */}
       {corpsesEndingReason && (
         <CorpsesEndingModal
+          playerGender={playerGender}
           loopCount={loopMemory.loopCount}
           reasonText={corpsesEndingReason}
           onNextLoop={() => resetWithLoopMemory("corpses")}
+        />
+      )}
+
+      {/* World Map Modal */}
+      {showWorldMap && (
+        <WorldMapModal
+          activeScene={activeScene}
+          visitedScenes={visitedScenes}
+          onNavigateScene={handleNavigateScene}
+          onClose={() => setShowWorldMap(false)}
         />
       )}
     </div>

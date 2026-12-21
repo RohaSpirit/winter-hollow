@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { AreaRevealOverlay, type RevealData } from "@/components/AreaRevealOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import type { PlayerGender } from "@/types";
 
 interface BossBattleModalProps {
   loopCount: number;
+  playerGender?: PlayerGender;
   canMaroRevive?: boolean;
   onVictory: () => void;
   onDefeat: (reasonText: string) => void;
@@ -194,6 +197,7 @@ interface RandomSigilTarget {
 
 export function BossBattleModal({
   loopCount,
+  playerGender = "boy",
   canMaroRevive = false,
   onVictory,
   onDefeat,
@@ -216,7 +220,8 @@ export function BossBattleModal({
   });
   const [playerHp, setPlayerHp] = useState(MAX_PLAYER_HP);
   const [bossHp, setBossHp] = useState(MAX_BOSS_HP);
-  const [phase, setPhase] = useState<1 | 2>(1);
+  const [phase, setPhase] = useState<1 | 2 | 3>(1);
+  const [bossReveal, setBossReveal] = useState<RevealData | null>(null);
   const [dashReadyPct, setDashReadyPct] = useState(100);
   const [slowSecondsLeft, setSlowSecondsLeft] = useState(0);
   const [showDecoy, setShowDecoy] = useState(false);
@@ -350,10 +355,18 @@ export function BossBattleModal({
     const bgCaveShattered = loadImg(SCENE_ASSETS.caveShattered);
     const imgBoss1 = loadImg(SCENE_ASSETS.bossPhase1);
     const imgBoss2 = loadImg(SCENE_ASSETS.bossPhase2);
+    const imgBoss3 = loadImg(SCENE_ASSETS.bossPhase3);
     const imgSigil = loadImg(SCENE_ASSETS.bossSigil);
+    const imgPlayer = loadImg(
+      playerGender === "girl"
+        ? SCENE_ASSETS.playerSpriteGirl
+        : SCENE_ASSETS.playerSpriteBoy,
+    );
     let boss1Cutout: HTMLCanvasElement | null = null;
     let boss2Cutout: HTMLCanvasElement | null = null;
+    let boss3Cutout: HTMLCanvasElement | null = null;
     let sigilCutout: HTMLCanvasElement | null = null;
+    let playerCutout: HTMLCanvasElement | null = null;
     const initCutout = (
       img: HTMLImageElement,
       assign: (c: HTMLCanvasElement | null) => void,
@@ -370,15 +383,21 @@ export function BossBattleModal({
     initCutout(imgBoss2, (c) => {
       boss2Cutout = c;
     });
+    initCutout(imgBoss3, (c) => {
+      boss3Cutout = c;
+    });
     initCutout(imgSigil, (c) => {
       sigilCutout = c;
+    });
+    initCutout(imgPlayer, (c) => {
+      playerCutout = c;
     });
 
     // Mutable 60fps simulation state
     let settled = false;
     let maroReviveUsed = false;
     let revivePaused = false;
-    let currentPhase: 1 | 2 = 1;
+    let currentPhase: 1 | 2 | 3 = 1;
     let pHp = MAX_PLAYER_HP;
     let bHp = MAX_BOSS_HP;
 
@@ -860,13 +879,27 @@ export function BossBattleModal({
             });
           }
 
-          if (currentPhase === 1 && bHp <= MAX_BOSS_HP / 2) {
+          if (currentPhase === 1 && bHp <= Math.round(MAX_BOSS_HP * 0.65)) {
             currentPhase = 2;
             setPhase(2);
             audioEngine.playDoorSlam();
             showSkillCutin("roar");
             setBossLine(
               "「不……別碰那座懷錶！我明明只是想讓馬羅回來——哪怕在錯誤的時間啟動法陣，我也要把你跟他的靈魂一起鎖在這個冬天！」",
+            );
+          } else if (currentPhase === 2 && bHp <= Math.round(MAX_BOSS_HP * 0.3)) {
+            currentPhase = 3;
+            setPhase(3);
+            audioEngine.playDoorMonsterOpen();
+            showSkillCutin("roar");
+            setBossReveal({
+              id: Date.now() + Math.random(),
+              variant: "boss",
+              title: "大罪菌主・馬許",
+              subtitle: "MASH, THE GREAT FUNGAL LORD OF SIN",
+            });
+            setBossLine(
+              "「既然春天永遠不會回來……那就連同你的記憶與四季，一起被菌絲吞噬吧！！！」",
             );
           } else if (bHp <= 0) {
             settled = true;
@@ -886,7 +919,7 @@ export function BossBattleModal({
       skillCooldown -= dt;
       if (skillCooldown <= 0) {
         castBossSkill();
-        skillCooldown = currentPhase === 1 ? 1.35 : 1.15;
+        skillCooldown = currentPhase === 1 ? 1.35 : currentPhase === 2 ? 1.15 : 0.92;
       }
 
       // 4b. Update 4-random-sigil countdown
@@ -1095,8 +1128,14 @@ export function BossBattleModal({
       }
 
       // Boss Portrait at Far Altar (z = 1.02)
-      const bossSource = currentPhase === 1 ? boss1Cutout ?? imgBoss1 : boss2Cutout ?? imgBoss2;
-      const bossRaw = currentPhase === 1 ? imgBoss1 : imgBoss2;
+      const bossSource =
+        currentPhase === 1
+          ? (boss1Cutout ?? imgBoss1)
+          : currentPhase === 2
+            ? (boss2Cutout ?? imgBoss2)
+            : (boss3Cutout ?? imgBoss3);
+      const bossRaw =
+        currentPhase === 1 ? imgBoss1 : currentPhase === 2 ? imgBoss2 : imgBoss3;
       const bossBase = project25D(0, 1.02);
       const bobY = Math.sin(t * 2.4) * 7;
       const shakeX = bossShake > 0 ? (Math.random() - 0.5) * 14 : 0;
@@ -1109,15 +1148,15 @@ export function BossBattleModal({
         ctx.beginPath();
         ctx.arc(0, 0, 102, 0, Math.PI * 2);
         ctx.clip();
-        ctx.rotate(t * (currentPhase === 1 ? 0.35 : 0.75));
-        ctx.globalAlpha = currentPhase === 1 ? 0.6 : 0.82;
+        ctx.rotate(t * (currentPhase === 1 ? 0.35 : currentPhase === 2 ? 0.75 : 1.15));
+        ctx.globalAlpha = currentPhase === 1 ? 0.6 : currentPhase === 2 ? 0.82 : 0.95;
         ctx.drawImage(sigilSource, -108, -108, 216, 216);
         ctx.restore();
       }
 
       // Hide idle Boss sprite while skill animation replaces it!
       if (bossRaw.complete && bossRaw.naturalWidth > 0 && !isCastingSkill) {
-        const drawH = currentPhase === 1 ? 235 : 260;
+        const drawH = currentPhase === 1 ? 235 : currentPhase === 2 ? 260 : 285;
         const drawW = (bossRaw.naturalWidth / bossRaw.naturalHeight) * drawH;
         ctx.save();
         if (bossHitFlash > 0) {
@@ -1178,7 +1217,7 @@ export function BossBattleModal({
         ctx.restore();
       }
 
-      // Player Character (Mini Lantern Traveler)
+      // Player Character (8-bit Sprite)
       const pProj = project25D(px, pz);
       const pScale = pProj.scale;
       const walkBob = Math.abs(Math.sin(pWalkPhase)) * 4 * pScale;
@@ -1191,46 +1230,28 @@ export function BossBattleModal({
       ctx.fillStyle =
         slowTimer > 0 ? "rgba(80, 195, 255, 0.52)" : "rgba(0, 0, 0, 0.48)";
       ctx.beginPath();
-      ctx.ellipse(pProj.sx, pProj.sy, 20 * pScale, 8 * pScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(pProj.sx, pProj.sy, 22 * pScale, 8 * pScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Coat body
-      ctx.fillStyle = "#7a6f4d";
-      ctx.beginPath();
-      ctx.roundRect(
-        pProj.sx - 13 * pScale,
-        pProj.sy - 42 * pScale - walkBob,
-        26 * pScale,
-        28 * pScale,
-        6 * pScale,
-      );
-      ctx.fill();
-      ctx.strokeStyle = "#2d2418";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Head
-      ctx.fillStyle = "#f3d6be";
-      ctx.beginPath();
-      ctx.arc(pProj.sx, pProj.sy - 52 * pScale - walkBob, 12 * pScale, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Hair
-      ctx.fillStyle = "#6e472b";
-      ctx.beginPath();
-      ctx.arc(pProj.sx, pProj.sy - 55 * pScale - walkBob, 12.5 * pScale, Math.PI, 0);
-      ctx.fill();
-
-      // Glowing Lantern in hand
-      const lx = pProj.sx + pFacing * 19 * pScale;
-      const ly = pProj.sy - 28 * pScale - walkBob;
-      ctx.fillStyle = "#ffd166";
-      ctx.shadowColor = "#f5c065";
-      ctx.shadowBlur = 16;
-      ctx.beginPath();
-      ctx.arc(lx, ly, 6 * pScale, 0, Math.PI * 2);
-      ctx.fill();
+      const pSprite = playerCutout ?? (imgPlayer.complete && imgPlayer.naturalWidth > 0 ? imgPlayer : null);
+      if (pSprite) {
+        const sprW =
+          pSprite instanceof HTMLCanvasElement
+            ? pSprite.width
+            : pSprite.naturalWidth;
+        const sprH =
+          pSprite instanceof HTMLCanvasElement
+            ? pSprite.height
+            : pSprite.naturalHeight;
+        const drawH = 84 * pScale;
+        const drawW = drawH * (sprW / Math.max(1, sprH));
+        ctx.translate(pProj.sx, pProj.sy - walkBob);
+        ctx.scale(pFacing, 1);
+        ctx.imageSmoothingEnabled = false;
+        ctx.shadowColor = "rgba(251, 191, 36, 0.45)";
+        ctx.shadowBlur = 10;
+        ctx.drawImage(pSprite, -drawW / 2, -drawH, drawW, drawH);
+      }
       ctx.restore();
 
       // Hit Sparks
@@ -1270,7 +1291,7 @@ export function BossBattleModal({
       canvas.removeEventListener("pointerdown", handlePointerDown);
       window.removeEventListener("pointerup", handlePointerUp);
     };
-  }, [inIntro]);
+  }, [inIntro, playerGender]);
 
   const cutinMeta = activeCutin ? BOSS_SKILL_META[activeCutin.kind] : null;
   const showBossHud = !inIntro || currentIntro?.mood === "dark";
@@ -1283,14 +1304,22 @@ export function BossBattleModal({
       className="fixed inset-0 z-[68] flex items-center justify-center bg-[#060912]/95 p-2 backdrop-blur-sm sm:p-4"
     >
       <div className="relative flex w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[#7a4b4b]/60 bg-[#0d111a] shadow-[0_0_80px_rgba(0,0,0,0.9)]">
+        {bossReveal && (
+          <AreaRevealOverlay
+            reveal={bossReveal}
+            onDone={() => setBossReveal(null)}
+          />
+        )}
         {/* Top Battle HUD (revealed after the Mushroom Spirit changes face) */}
         {showBossHud && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-[#151b2b] px-4 py-2.5 text-parchment">
             <div className="flex items-center gap-3">
               <span className="font-(--font-serif-story) text-sm font-bold text-[#ff9b85] sm:text-base">
                 {phase === 1
-                  ? "階段一：馬許（法陣守護）"
-                  : "階段二：永冬執念・暴走"}
+                  ? "階段一：拒絕春天的馬許"
+                  : phase === 2
+                    ? "階段二：執念菌主・馬許"
+                    : "階段三：大罪菌主・馬許"}
               </span>
               <span className="text-xs text-white/85">
                 意志：{"♥".repeat(playerHp)}

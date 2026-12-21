@@ -729,8 +729,14 @@ export function AtmosphereCanvas({
         ctx.restore();
       }
 
-      // 5c. Wandering wooden-floor ladybug
-      if (!ladybug.active) {
+      // 5c. Wandering wooden-floor ladybug (only in first scene: hollow)
+      if (activeSceneRef.current !== "hollow") {
+        ladybug.active = false;
+        ladybug.scared = false;
+        if (dynamicTargetsRefLocal.current?.current) {
+          dynamicTargetsRefLocal.current.current.ladybug = null;
+        }
+      } else if (!ladybug.active) {
         ladybug.cooldown -= 1;
         if (ladybug.cooldown <= 0) {
           ladybug.active = true;
@@ -776,7 +782,7 @@ export function AtmosphereCanvas({
         }
       }
 
-      if (ladybug.active) {
+      if (activeSceneRef.current === "hollow" && ladybug.active) {
         const lx = (ladybug.x / 100) * w;
         const ly = (ladybug.y / 100) * h;
         const alpha = ladybug.scared ? Math.max(0, 1 - ladybug.scareTimer / 36) : 1;
@@ -810,7 +816,8 @@ export function AtmosphereCanvas({
 
       if (dynamicTargetsRefLocal.current) {
         dynamicTargetsRefLocal.current.current = {
-          ladybug: ladybug.active && !ladybug.scared
+          ladybug:
+            activeSceneRef.current === "hollow" && ladybug.active && !ladybug.scared
             ? {
                 x: ladybug.x,
                 y: ladybug.y,

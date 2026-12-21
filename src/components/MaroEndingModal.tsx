@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { SCENE_ASSETS } from "@/data/sceneData";
+import type { PlayerGender } from "@/types";
 
 interface MaroEndingModalProps {
+  playerGender: PlayerGender;
   loopCount: number;
   elapsedSeconds: number;
   onRestart: () => void;
 }
 
 export function MaroEndingModal({
+  playerGender,
   loopCount,
   elapsedSeconds,
   onRestart,
@@ -58,7 +61,11 @@ export function MaroEndingModal({
         </p>
 
         <p className="mt-2 max-w-2xl font-(--font-serif-story) text-sm leading-relaxed text-[#ffe6b3]/85 sm:text-base">
-          積雪融化成清澈的溪水，野花重新沿著河岸綻放。你伸出手迎向從指間灑落的暖陽——這一次，不只是你，所有曾被困在這個冬天裡的靈魂都真正自由了。
+          積雪融化成清澈的溪水，野花重新沿著河岸綻放。
+          {playerGender === "boy"
+            ? "你收起不再需要的黃銅提燈，伸出手迎向從指間灑落的暖陽——"
+            : "你解下厚重的格紋圍巾，感受春風拂過臉龐，伸手迎向從指間灑落的暖陽——"}
+          「有些人，有些事，無論付出多少努力，都無法挽回。但你可以選擇不再於風雪中等待，不讓自己變成怪物，而是走向下一個四季。」
         </p>
 
         <div className="mt-5 rounded-full border border-amber-glow/35 bg-[#24160b]/75 px-5 py-2 text-xs text-[#ffe5a3]/90">

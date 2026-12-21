@@ -307,6 +307,50 @@
   background-color: rgba(110, 85, 68, 0.42);
 }
 
+@keyframes float-gentle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes fade-in-story {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes reveal-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-reveal-enter {
+  animation: reveal-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-float-gentle {
+  animation: float-gentle 3.4s ease-in-out infinite;
+}
+
+.animate-fade-in-story {
+  animation: fade-in-story 450ms ease-out forwards;
+}
+
 .cursor-storybook,
 .cursor-storybook button:not(:disabled),
 .cursor-storybook [role="application"]:not(.cursor-zoom-in) {
