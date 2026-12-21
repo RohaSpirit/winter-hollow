@@ -57,6 +57,7 @@ interface SceneStageProps {
   crossroadsLeftBlocked?: boolean;
   graveSoulRevealed?: boolean;
   maroAwakened?: boolean;
+  maroTrialCleared?: boolean;
   fishingMode?: boolean;
   hasGraveHint?: boolean;
   hasSnowKey?: boolean;
@@ -101,6 +102,71 @@ interface PointerState {
   stageH: number;
 }
 
+function cutoutSpiritBackground(img: HTMLImageElement): string | null {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  if (w <= 0 || h <= 0) return null;
+
+  const off = document.createElement("canvas");
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext("2d");
+  if (!octx) return null;
+
+  octx.drawImage(img, 0, 0);
+  const imageData = octx.getImageData(0, 0, w, h);
+  const data = imageData.data;
+
+  const bgR = data[0] ?? 0;
+  const bgG = data[1] ?? 0;
+  const bgB = data[2] ?? 0;
+
+  const visited = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0;
+  let tail = 0;
+
+  const isBgLike = (idx: number) => {
+    const p = idx * 4;
+    const r = data[p] ?? 0;
+    const g = data[p + 1] ?? 0;
+    const b = data[p + 2] ?? 0;
+    const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+    return dist <= 68;
+  };
+
+  const enqueue = (x: number, y: number) => {
+    if (x < 0 || x >= w || y < 0 || y >= h) return;
+    const idx = y * w + x;
+    if (visited[idx] || !isBgLike(idx)) return;
+    visited[idx] = 1;
+    queue[tail++] = idx;
+  };
+
+  for (let x = 0; x < w; x += 2) {
+    enqueue(x, 0);
+    enqueue(x, h - 1);
+  }
+  for (let y = 0; y < h; y += 2) {
+    enqueue(0, y);
+    enqueue(w - 1, y);
+  }
+
+  while (head < tail) {
+    const idx = queue[head++]!;
+    data[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    enqueue(x + 1, y);
+    enqueue(x - 1, y);
+    enqueue(x, y + 1);
+    enqueue(x, y - 1);
+  }
+
+  octx.putImageData(imageData, 0, 0);
+  return off.toDataURL();
+}
+
 export function SceneStage({
   activeScene,
   foundItemIds,
@@ -121,6 +187,7 @@ export function SceneStage({
   crossroadsLeftBlocked = false,
   graveSoulRevealed = false,
   maroAwakened = false,
+  maroTrialCleared = false,
   fishingMode = false,
   hasGraveHint = false,
   hasSnowKey = false,
@@ -142,10 +209,34 @@ export function SceneStage({
   onMissClick,
 }: SceneStageProps) {
   const [pointerPos, setPointerPos] = useState<PointerState | null>(null);
+  const [spiritCutoutSrc, setSpiritCutoutSrc] = useState<string | null>(null);
   const dynamicTargetsRef = useRef<DynamicSceneTargets>({
     ladybug: null,
     snowman: null,
   });
+
+  const rawSpiritSrc = maroTrialCleared
+    ? SCENE_ASSETS.maroSpiritCalm
+    : maroAwakened
+      ? SCENE_ASSETS.maroSpiritCrying
+      : SCENE_ASSETS.johnDoeSpirit;
+
+  useEffect(() => {
+    if (!(graveSoulRevealed || maroAwakened)) {
+      setSpiritCutoutSrc(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      setSpiritCutoutSrc(cutoutSpiritBackground(img));
+    };
+    img.src = rawSpiritSrc;
+    return () => {
+      cancelled = true;
+    };
+  }, [graveSoulRevealed, maroAwakened, rawSpiritSrc]);
 
   useEffect(() => {
     startBackgroundAssetWarmup();
@@ -834,18 +925,14 @@ export function SceneStage({
                   event.stopPropagation();
                   onInteractGraveSoul?.();
                 }}
-                style={{ left: "50%", top: "55%" }}
+                style={{ left: "50%", top: "50%" }}
                 className="animate-fade-in-story group absolute z-20 flex -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col items-center focus:outline-none"
               >
               <img
-                src={
-                  maroAwakened
-                    ? SCENE_ASSETS.maroSpiritCalm
-                    : SCENE_ASSETS.johnDoeSpirit
-                }
+                src={spiritCutoutSrc ?? rawSpiritSrc}
                 alt={maroAwakened ? "馬羅的靈魂" : "無名靈魂"}
                 draggable={false}
-                className={`animate-char-breathe h-44 w-auto object-contain transition-transform duration-300 group-hover:scale-105 sm:h-56 ${
+                className={`animate-char-breathe h-60 w-auto object-contain transition-transform duration-300 group-hover:scale-105 sm:h-72 md:h-80 ${
                   maroAwakened
                     ? "drop-shadow-[0_0_22px_rgba(125,211,252,0.65)]"
                     : "opacity-90 drop-shadow-[0_0_16px_rgba(203,213,225,0.45)]"
@@ -858,9 +945,11 @@ export function SceneStage({
                     : "border-white/35 bg-[#121622]/85 text-parchment group-hover:bg-[#1e293b]"
                 }`}
               >
-                {maroAwakened
-                  ? "✨ 與馬羅共鳴（進入馬羅線試煉）"
-                  : "與無名靈魂對話"}
+                {maroTrialCleared
+                  ? "✦ 馬羅的靈魂（已通過試煉）"
+                  : maroAwakened
+                    ? "✨ 與馬羅共鳴（進入馬羅線試煉）"
+                    : "與無名靈魂對話"}
               </span>
               </button>
             )}

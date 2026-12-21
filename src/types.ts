@@ -92,6 +92,8 @@ export interface BurstEvent {
   kind: "find" | "egg" | "miss" | "heart" | "combo";
 }
 
+import type { DialogueMood } from "@/lib/dialogueTheme";
+
 export interface FloatingSpeech {
   id: number;
   x: number;
@@ -99,6 +101,7 @@ export interface FloatingSpeech {
   title: string;
   text: string;
   tone: "find" | "egg" | "hint" | "dark";
+  mood?: DialogueMood;
   mouseBone?: boolean;
 }
 

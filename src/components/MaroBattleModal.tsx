@@ -6,7 +6,8 @@ import { audioEngine } from "@/lib/audio";
 interface MaroBattleModalProps {
   loopCount: number;
   onVictory: () => void;
-  onDefeat: (reasonText: string) => void;
+  onRetreat?: () => void;
+  onDefeat?: (reasonText: string) => void;
 }
 
 const LOGICAL_W = 960;
@@ -61,15 +62,49 @@ interface Spark {
   color: string;
 }
 
+const MAX_MEMORY_TURNS = 12;
+
+const MEMORY_PAIRS = [
+  { pairId: "daisy", icon: "🌸", label: "迎春雛菊" },
+  { pairId: "watch", icon: "🕰️", label: "冰晶懷錶" },
+  { pairId: "lantern", icon: "🏮", label: "旅人提燈" },
+  { pairId: "mushroom", icon: "🍄", label: "紅帽蘑菇" },
+  { pairId: "snow", icon: "❄️", label: "永冬雪花" },
+  { pairId: "key", icon: "🔑", label: "雪花鑰匙" },
+] as const;
+
+interface MemoryCard {
+  uid: number;
+  pairId: string;
+  icon: string;
+  label: string;
+}
+
+function createMemoryDeck(): MemoryCard[] {
+  const deck: MemoryCard[] = [];
+  let uid = 1;
+  for (const p of MEMORY_PAIRS) {
+    deck.push({ uid: uid++, pairId: p.pairId, icon: p.icon, label: p.label });
+    deck.push({ uid: uid++, pairId: p.pairId, icon: p.icon, label: p.label });
+  }
+  for (let i = deck.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = deck[i]!;
+    deck[i] = deck[j]!;
+    deck[j] = tmp;
+  }
+  return deck;
+}
+
 const STAGE_INFO: Record<
   1 | 2 | 3,
   { badge: string; title: string; guide: string; whisper: string }
 > = {
   1: {
     badge: "階段一：遺忘者・馬羅",
-    title: "喚回失落的名字",
-    guide: "移動提燈照亮暗處的 3 枚記憶光球（「馬」「羅」「花」），同時閃避紅色抹除彈！",
-    whisper: "「……這裡好黑，我記不起自己的名字了……只記得有一朵很重要的花……」",
+    title: "記憶翻牌・喚回失落的名字",
+    guide: `限時 ${MAX_MEMORY_TURNS} 輪內配對全部 6 組記憶卡片，翻錯過多會重新散落！`,
+    whisper: "「……這裡好黑，我的記憶全碎成一張張卡片了……幫我把成對的回憶拼起來好嗎？」",
   },
   2: {
     badge: "階段二：悲泣者・馬羅",
@@ -80,7 +115,7 @@ const STAGE_INFO: Record<
   3: {
     badge: "階段三：守望者・馬羅",
     title: "守護最後一朵迎春雛菊",
-    guide: "移動暖光護盾擋下飛向中央花朵的暴風雪與荊棘，直到春意綻放達 100%！",
+    guide: "移動滑鼠控制「🛡️ 金色護盾圈」，在中央小花周圍攔截飛來的藍／紅光球（別讓光球撞到小花）！",
     whisper: "「拜託你……不要讓這最後一朵花也凍死在冬天裡……！」",
   },
 };
@@ -88,12 +123,24 @@ const STAGE_INFO: Record<
 export function MaroBattleModal({
   loopCount,
   onVictory,
+  onRetreat,
   onDefeat,
 }: MaroBattleModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [attemptKey, setAttemptKey] = useState(0);
   const [stage, setStage] = useState<1 | 2 | 3>(1);
   const [willpower, setWillpower] = useState(MAX_WILLPOWER);
   const [progressPct, setProgressPct] = useState(0);
+  const [defeatedReason, setDefeatedReason] = useState<string | null>(null);
+  const [memoryCards, setMemoryCards] = useState<MemoryCard[]>(() =>
+    createMemoryDeck(),
+  );
+  const [flippedIndices, setFlippedIndices] = useState<number[]>([]);
+  const [matchedPairIds, setMatchedPairIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [isCheckingPair, setIsCheckingPair] = useState(false);
+  const [flipTurns, setFlipTurns] = useState(0);
   const [maroReveal, setMaroReveal] = useState<RevealData | null>(() => ({
     id: Date.now(),
     variant: "chapter",
@@ -110,7 +157,10 @@ export function MaroBattleModal({
     onDefeatRef.current = onDefeat;
   }, [onVictory, onDefeat]);
 
+  const inCanvasBattle = stage >= 2;
+
   useEffect(() => {
+    if (!inCanvasBattle) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -188,9 +238,9 @@ export function MaroBattleModal({
       sprite3 = c;
     });
 
-    // Simulation state
+    // Simulation state (Canvas runs Stage 2 & 3)
     let settled = false;
-    let currentStage: 1 | 2 | 3 = 1;
+    let currentStage: 1 | 2 | 3 = 2;
     let hp = MAX_WILLPOWER;
     let invuln = 0;
     let cursorX = CORE_X;
@@ -242,7 +292,7 @@ export function MaroBattleModal({
       spawnBurst(cursorX, cursorY, "#f87171", 16);
       if (hp <= 0) {
         settled = true;
-        onDefeatRef.current(reason);
+        setDefeatedReason(reason);
       }
     };
 
@@ -508,15 +558,15 @@ export function MaroBattleModal({
       const activeSprite =
         currentStage === 1 ? sprite1 : currentStage === 2 ? sprite2 : sprite3;
       if (activeSprite) {
-        const drawH = currentStage === 3 ? 250 : currentStage === 2 ? 205 : 190;
+        const drawH = currentStage === 3 ? 380 : currentStage === 2 ? 330 : 310;
         const drawW = (activeSprite.width / activeSprite.height) * drawH;
         const floatY = Math.sin(t * 2.3) * 6;
         ctx.save();
-        ctx.globalAlpha = currentStage === 1 ? 0.72 : 0.92;
+        ctx.globalAlpha = currentStage === 1 ? 0.78 : 0.94;
         ctx.drawImage(
           activeSprite,
           CORE_X - drawW / 2,
-          CORE_Y - drawH / 2 + floatY - (currentStage === 3 ? 20 : 0),
+          CORE_Y - drawH / 2 + floatY - (currentStage === 3 ? 26 : 14),
           drawW,
           drawH,
         );
@@ -593,23 +643,38 @@ export function MaroBattleModal({
       if (currentStage === 3) {
         const daisyGlow = ctx.createRadialGradient(
           CORE_X,
-          CORE_Y + 35,
+          CORE_Y,
           6,
           CORE_X,
-          CORE_Y + 35,
-          44 + (bloom / 100) * 35,
+          CORE_Y,
+          48 + (bloom / 100) * 35,
         );
         daisyGlow.addColorStop(0, "rgba(254, 240, 138, 0.95)");
         daisyGlow.addColorStop(1, "rgba(254, 240, 138, 0)");
         ctx.fillStyle = daisyGlow;
         ctx.beginPath();
-        ctx.arc(CORE_X, CORE_Y + 35, 80, 0, Math.PI * 2);
+        ctx.arc(CORE_X, CORE_Y, 85, 0, Math.PI * 2);
         ctx.fill();
 
-        const petalCount = 8;
-        const openScale = 0.55 + (bloom / 100) * 0.65;
+        // Visible protection ring around the flower
         ctx.save();
-        ctx.translate(CORE_X, CORE_Y + 35);
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = "rgba(134, 239, 172, 0.85)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(CORE_X, CORE_Y, 42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#bbf7d0";
+        ctx.font = "bold 12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("🌸 保護這朵花", CORE_X, CORE_Y + 58);
+        ctx.restore();
+
+        const petalCount = 8;
+        const openScale = 0.65 + (bloom / 100) * 0.65;
+        ctx.save();
+        ctx.translate(CORE_X, CORE_Y);
         for (let p = 0; p < petalCount; p += 1) {
           ctx.save();
           ctx.rotate((Math.PI * 2 * p) / petalCount + t * 0.25);
@@ -670,11 +735,23 @@ export function MaroBattleModal({
       ctx.arc(cursorX, cursorY, SHIELD_RADIUS + 20, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = "rgba(253, 224, 71, 0.85)";
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = "rgba(253, 224, 71, 0.92)";
+      ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(cursorX, cursorY, SHIELD_RADIUS, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Center cursor dot + label in Stage 3
+      ctx.fillStyle = "#fef08a";
+      ctx.beginPath();
+      ctx.arc(cursorX, cursorY, 4, 0, Math.PI * 2);
+      ctx.fill();
+      if (currentStage === 3) {
+        ctx.fillStyle = "#fde047";
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("🛡️ 護盾", cursorX, cursorY - SHIELD_RADIUS - 8);
+      }
       ctx.restore();
 
       rafId = window.requestAnimationFrame(tick);
@@ -687,7 +764,83 @@ export function MaroBattleModal({
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
     };
-  }, []);
+  }, [attemptKey, inCanvasBattle]);
+
+  const handleFlipMemoryCard = (idx: number) => {
+    if (stage !== 1 || isCheckingPair) return;
+    const card = memoryCards[idx];
+    if (!card || matchedPairIds.has(card.pairId) || flippedIndices.includes(idx)) {
+      return;
+    }
+
+    audioEngine.playWoodTap();
+    const nextFlipped = [...flippedIndices, idx];
+    setFlippedIndices(nextFlipped);
+
+    if (nextFlipped.length < 2) return;
+
+    const nextTurns = flipTurns + 1;
+    setFlipTurns(nextTurns);
+    const first = memoryCards[nextFlipped[0]!]!;
+    const second = memoryCards[nextFlipped[1]!]!;
+
+    if (first.pairId === second.pairId) {
+      const nextMatched = new Set(matchedPairIds);
+      nextMatched.add(first.pairId);
+      setMatchedPairIds(nextMatched);
+      setFlippedIndices([]);
+      setProgressPct(Math.round((nextMatched.size / MEMORY_PAIRS.length) * 100));
+      audioEngine.playFindChime(nextMatched.size);
+
+      if (nextMatched.size >= MEMORY_PAIRS.length) {
+        setIsCheckingPair(true);
+        window.setTimeout(() => {
+          setIsCheckingPair(false);
+          setStage(2);
+          setProgressPct(0);
+          audioEngine.playHintPing();
+          setMaroReveal({
+            id: Date.now() + Math.random(),
+            variant: "chapter",
+            eyebrow: "馬羅線・第二階段",
+            title: "悲泣者・馬羅",
+            subtitle: "MARO, THE WEEPING SPIRIT",
+          });
+        }, 850);
+      }
+    } else {
+      setIsCheckingPair(true);
+      window.setTimeout(() => {
+        setFlippedIndices([]);
+        setIsCheckingPair(false);
+        if (nextTurns >= MAX_MEMORY_TURNS) {
+          audioEngine.playStumble();
+          setDefeatedReason("翻牌次數耗盡，破碎的記憶在風雪中重新散落了……");
+        }
+      }, 720);
+    }
+  };
+
+  const handleRetry = () => {
+    audioEngine.playWoodTap();
+    setStage(1);
+    setWillpower(MAX_WILLPOWER);
+    setProgressPct(0);
+    setDefeatedReason(null);
+    setMemoryCards(createMemoryDeck());
+    setFlippedIndices([]);
+    setMatchedPairIds(new Set());
+    setIsCheckingPair(false);
+    setFlipTurns(0);
+    setMaroReveal({
+      id: Date.now(),
+      variant: "chapter",
+      eyebrow: "馬羅線・第一階段",
+      title: "遺忘者・馬羅",
+      subtitle: "MARO, THE FORGOTTEN",
+    });
+    setAttemptKey((k) => k + 1);
+  };
 
   const info = STAGE_INFO[stage];
 
@@ -739,18 +892,132 @@ export function MaroBattleModal({
           </div>
         </div>
 
-        {/* 2D Resonance Canvas */}
-        <div className="relative aspect-[4/3] max-h-[78vh] w-full cursor-none select-none overflow-hidden">
-          <canvas ref={canvasRef} className="block size-full" />
+        {/* Stage 1: Memory Match Board OR Stage 2 & 3: 2D Resonance Canvas */}
+        <div
+          className={`relative aspect-[4/3] max-h-[78vh] w-full select-none overflow-hidden ${
+            stage === 1 || defeatedReason ? "cursor-default" : "cursor-none"
+          }`}
+        >
+          {stage === 1 ? (
+            <div className="relative flex size-full flex-col items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_35%,#16243d,#080e1a_82%)] p-4 pb-24 sm:p-6 sm:pb-24">
+              <img
+                src={SCENE_ASSETS.graveNight}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="pointer-events-none absolute inset-0 size-full object-cover opacity-25"
+              />
+              <img
+                src={SCENE_ASSETS.maroPhase1}
+                alt="遺忘者・馬羅"
+                draggable={false}
+                className="pointer-events-none absolute top-1/2 left-1/2 h-[74%] w-auto -translate-x-1/2 -translate-y-[54%] object-contain drop-shadow-[0_0_32px_rgba(125,211,252,0.45)] transition-all duration-500"
+              />
 
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-1.5 px-4">
-            <div className="max-w-2xl rounded-xl border border-[#7dd3fc]/35 bg-[#0c1626]/90 px-4 py-2 text-center font-(--font-serif-story) text-xs text-[#e0f2fe] shadow-lg sm:text-sm">
-              {info.whisper}
+              <div className="relative z-10 mb-3 flex items-center gap-3 text-xs font-semibold text-[#bae6fd]">
+                <span className="rounded-full border border-[#7dd3fc]/35 bg-[#0c1a2e]/85 px-3 py-1">
+                  已配對：{matchedPairIds.size} / {MEMORY_PAIRS.length} 組
+                </span>
+                <span
+                  className={`rounded-full border px-3 py-1 ${
+                    MAX_MEMORY_TURNS - flipTurns <= 3
+                      ? "border-rose-400/55 bg-rose-950/80 text-rose-200"
+                      : "border-white/15 bg-[#0c1a2e]/85 text-parchment/85"
+                  }`}
+                >
+                  剩餘次數：{Math.max(0, MAX_MEMORY_TURNS - flipTurns)} /{" "}
+                  {MAX_MEMORY_TURNS}
+                </span>
+              </div>
+
+              <div className="relative z-10 grid w-full max-w-xl grid-cols-4 gap-2.5 sm:gap-3.5">
+                {memoryCards.map((card, idx) => {
+                  const isMatched = matchedPairIds.has(card.pairId);
+                  const isFlipped = isMatched || flippedIndices.includes(idx);
+
+                  return (
+                    <button
+                      key={card.uid}
+                      type="button"
+                      disabled={isCheckingPair || isFlipped}
+                      onClick={() => handleFlipMemoryCard(idx)}
+                      className={`group flex aspect-[4/3] flex-col items-center justify-center rounded-2xl border-2 p-2 transition-all duration-400 ${
+                        isMatched
+                          ? "pointer-events-none scale-75 border-amber-glow/80 bg-amber-warm/20 opacity-0"
+                          : isFlipped
+                            ? "cursor-pointer border-[#7dd3fc]/80 bg-[#162844]/95 text-[#e0f2fe] shadow-[0_0_16px_rgba(125,211,252,0.28)]"
+                            : "cursor-pointer border-[#7dd3fc]/35 bg-[#0d182b]/92 text-[#7dd3fc]/70 hover:-translate-y-0.5 hover:border-[#7dd3fc]/70 hover:bg-[#13223b]"
+                      }`}
+                    >
+                      {isFlipped ? (
+                        <>
+                          <span className="text-2xl sm:text-3xl">{card.icon}</span>
+                          <span className="mt-1 font-(--font-serif-story) text-[11px] font-bold tracking-wider sm:text-xs">
+                            {card.label}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-lg opacity-65 transition group-hover:scale-110 group-hover:opacity-100">
+                            ✦
+                          </span>
+                          <span className="mt-0.5 font-mono text-[10px] text-[#7dd3fc]/50">
+                            #{idx + 1}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="rounded-full border border-white/10 bg-black/75 px-3.5 py-1 text-[11px] font-medium text-[#ffe5a3]">
-              {info.guide}
+          ) : (
+            <canvas ref={canvasRef} className="block size-full" />
+          )}
+
+          {defeatedReason ? (
+            <div className="animate-fade-in-story absolute inset-0 z-30 flex items-center justify-center bg-[#060912]/88 p-5 backdrop-blur-sm">
+              <div className="flex w-full max-w-md flex-col items-center gap-3 rounded-2xl border border-[#7dd3fc]/40 bg-[#0f172a] p-6 text-center text-parchment shadow-2xl">
+                <h3 className="font-(--font-serif-story) text-lg font-bold text-[#bae6fd]">
+                  共鳴暫時中斷了……
+                </h3>
+                <p className="text-xs leading-relaxed text-parchment/80">
+                  {defeatedReason}
+                </p>
+                <div className="mt-2 flex flex-wrap justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    className="cursor-pointer rounded-xl bg-amber-warm px-5 py-2 text-sm font-bold text-parchment shadow transition hover:bg-amber-warm/90"
+                  >
+                    重新喚醒共鳴（再試一次）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onRetreat) {
+                        onRetreat();
+                      } else {
+                        onDefeat?.(defeatedReason);
+                      }
+                    }}
+                    className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-parchment transition hover:bg-white/20"
+                  >
+                    暫時退回墓碑前
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-col items-center gap-1.5 px-4">
+              <div className="max-w-2xl rounded-xl border border-[#7dd3fc]/35 bg-[#0c1626]/90 px-4 py-2 text-center font-(--font-serif-story) text-xs text-[#e0f2fe] shadow-lg sm:text-sm">
+                {info.whisper}
+              </div>
+              <div className="rounded-full border border-white/10 bg-black/75 px-3.5 py-1 text-[11px] font-medium text-[#ffe5a3]">
+                {info.guide}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

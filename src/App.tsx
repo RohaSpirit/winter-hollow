@@ -210,6 +210,7 @@ export function App() {
   const [caveKlotskiSolved, setCaveKlotskiSolved] = useState(false);
   const [showMaroBattle, setShowMaroBattle] = useState(false);
   const [showMaroMemory, setShowMaroMemory] = useState(false);
+  const [showPostBossChoice, setShowPostBossChoice] = useState(false);
   const [showGoodEnding, setShowGoodEnding] = useState(false);
   const [showMaroEnding, setShowMaroEnding] = useState(false);
   const [showDarkEnding, setShowDarkEnding] = useState(false);
@@ -225,6 +226,7 @@ export function App() {
   const [graveInspectCount, setGraveInspectCount] = useState(0);
   const [graveSoulRevealed, setGraveSoulRevealed] = useState(false);
   const [maroAwakened, setMaroAwakened] = useState(false);
+  const [maroTrialCleared, setMaroTrialCleared] = useState(false);
   const [caughtFishingIds, setCaughtFishingIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -1308,6 +1310,7 @@ export function App() {
       setCaveKlotskiSolved(false);
       setShowMaroBattle(false);
       setShowMaroMemory(false);
+      setShowPostBossChoice(false);
       setShowGoodEnding(false);
       setShowMaroEnding(false);
       setShowDarkEnding(false);
@@ -1321,6 +1324,7 @@ export function App() {
       setGraveInspectCount(0);
       setGraveSoulRevealed(false);
       setMaroAwakened(false);
+      setMaroTrialCleared(false);
       setCaughtFishingIds(new Set());
       setActiveScene("hollow");
       setDoorOpen(false);
@@ -1716,6 +1720,7 @@ export function App() {
               crossroadsLeftBlocked={!canyonUnlocked}
               graveSoulRevealed={graveSoulRevealed}
               maroAwakened={maroAwakened}
+              maroTrialCleared={maroTrialCleared}
               fishingMode={fishingMode}
               hasGraveHint={hasGraveHint}
               hasSnowKey={hasSnowKey}
@@ -1751,6 +1756,18 @@ export function App() {
                 });
               }}
               onInteractGraveSoul={() => {
+                if (maroTrialCleared) {
+                  audioEngine.playHintPing();
+                  showScrollSpeech({
+                    x: 50,
+                    y: 55,
+                    title: "馬羅的靈魂（已覺醒）",
+                    text: "「我已經記起一切了……去雪人峽谷盡頭的山洞吧，我會陪你一起面對哥哥。」",
+                    tone: "egg",
+                    mood: "hope",
+                  });
+                  return;
+                }
                 if (maroAwakened) {
                   setShowMaroBattle(true);
                   return;
@@ -1824,6 +1841,7 @@ export function App() {
                 handleNavigateScene("cave");
                 setShowBossBattle(true);
               }}
+              onTestMaroBattle={() => setShowMaroBattle(true)}
               onChangeVolume={handleChangeVolume}
             />
           </div>
@@ -1876,6 +1894,10 @@ export function App() {
                 setMobileDrawerOpen(false);
                 handleNavigateScene("cave");
                 setShowBossBattle(true);
+              }}
+              onTestMaroBattle={() => {
+                setMobileDrawerOpen(false);
+                setShowMaroBattle(true);
               }}
               onChangeVolume={handleChangeVolume}
             />
@@ -2167,7 +2189,7 @@ export function App() {
           onVictory={() => {
             setShowBossBattle(false);
             setCaveShattered(true);
-            setShowGoodEnding(true);
+            setShowPostBossChoice(true);
           }}
           onDefeat={(reasonText) => {
             setShowBossBattle(false);
@@ -2182,29 +2204,104 @@ export function App() {
           loopCount={loopMemory.loopCount}
           onVictory={() => {
             setLoopMemory((prev) => markMaroBossCleared(prev));
+            setMaroTrialCleared(true);
             setShowMaroBattle(false);
             setShowMaroMemory(true);
           }}
-          onDefeat={(reasonText) => {
-            setShowMaroBattle(false);
-            setCorpsesEndingReason(reasonText);
+          onRetreat={() => setShowMaroBattle(false)}
+          onDefeat={() => setShowMaroBattle(false)}
+        />
+      )}
+
+      {/* Maro Death Memories (8 Scenes -> Awaken Maro Spirit) */}
+      {showMaroMemory && (
+        <MaroMemoryCutscene
+          onComplete={() => {
+            setShowMaroMemory(false);
+            setMaroAwakened(true);
+            setActiveScene("grave");
+            setVisitedScenes((prev) => {
+              if (prev.has("grave")) return prev;
+              const next = new Set(prev);
+              next.add("grave");
+              return next;
+            });
+            showScrollSpeech({
+              x: 50,
+              y: 50,
+              title: "馬羅的靈魂已覺醒",
+              text: "「哥哥……我全都想起來了。去雪人峽谷盡頭的山洞吧，我會陪你一起面對馬許！」",
+              tone: "egg",
+              mood: "hope",
+            });
           }}
         />
       )}
 
-      {/* Maro Death Memories (6 Scenes + Final Choice) */}
-      {showMaroMemory && (
-        <MaroMemoryCutscene
-          onChooseTrueEnding={() => {
-            setShowMaroMemory(false);
-            setCaveShattered(true);
-            setShowMaroEnding(true);
-          }}
-          onChooseDarkEnding={() => {
-            setShowMaroMemory(false);
-            setShowDarkEnding(true);
-          }}
-        />
+      {/* Post-Boss Ending Choice (Pocket Watch Choice after defeating Mash) */}
+      {showPostBossChoice && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="永冬祭壇・最終抉擇"
+          className="fixed inset-0 z-[71] flex items-center justify-center bg-[#060910]/92 p-4 backdrop-blur-sm"
+        >
+          <div className="animate-fade-in-story relative flex w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-glow/40 bg-[#101520] text-parchment shadow-[0_28px_90px_rgba(0,0,0,0.85)]">
+            <div className="relative aspect-[16/9] w-full overflow-hidden">
+              <img
+                src={SCENE_ASSETS.caveShattered}
+                alt="永冬法陣碎裂的山洞"
+                draggable={false}
+                className="h-full w-full object-cover"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(16,21,32,0.95)_0%,transparent_55%)]"
+              />
+            </div>
+
+            <div className="px-6 pb-6 pt-3 text-center sm:px-8 sm:pb-7">
+              <span className="inline-block rounded-full border border-amber-glow/45 bg-amber-glow/15 px-3 py-0.5 text-[11px] font-bold tracking-wider text-amber-glow">
+                永冬法陣已碎裂・最終抉擇
+              </span>
+              <h2 className="mt-2 font-(--font-serif-story) text-xl font-bold text-parchment sm:text-2xl">
+                冰晶懷錶靜靜停在碎石之間……
+              </h2>
+              <p className="mt-2 font-(--font-serif-story) text-xs leading-relaxed text-parchment/80 sm:text-sm">
+                馬許的執念已然崩解，但只要再次轉動這枚因果懷錶，時間便能再次被凍結。你要怎麼做？
+              </p>
+
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playDoorMonsterOpen();
+                    setShowPostBossChoice(false);
+                    setShowDarkEnding(true);
+                  }}
+                  className="cursor-pointer rounded-xl border border-[#7dd3fc]/35 bg-[#1e293b] px-4 py-2.5 text-xs font-bold text-[#bae6fd] transition hover:bg-[#334155] sm:text-sm"
+                >
+                  拾起冰晶懷錶（延續輪迴）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playCompleteFanfare();
+                    setShowPostBossChoice(false);
+                    if (loopMemory.clearedMaroBoss) {
+                      setShowMaroEnding(true);
+                    } else {
+                      setShowGoodEnding(true);
+                    }
+                  }}
+                  className="cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffe19c] px-5 py-2.5 text-xs font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:brightness-105 sm:text-sm"
+                >
+                  讓懷錶停下・走向下一個四季 →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Good Ending: Smiling Farewell & Winter Ends */}

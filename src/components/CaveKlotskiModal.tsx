@@ -277,10 +277,10 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
 
   const handlePiecePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const drag = dragRef.current;
-    if (!drag || drag.moved) return;
+    if (!drag) return;
     const dxPx = e.clientX - drag.startX;
     const dyPx = e.clientY - drag.startY;
-    const threshold = 18;
+    const threshold = 14;
     if (Math.abs(dxPx) < threshold && Math.abs(dyPx) < threshold) return;
 
     let dx = 0;
@@ -292,6 +292,8 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
     }
     if (tryMovePiece(drag.id, dx, dy)) {
       drag.moved = true;
+      drag.startX = e.clientX;
+      drag.startY = e.clientY;
     }
   };
 
@@ -380,7 +382,7 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="洞口符文石鎖"
-      className="fixed inset-0 z-[66] flex items-center justify-center bg-[#060910]/90 p-3 backdrop-blur-sm sm:p-5"
+      className="fixed inset-0 z-[66] flex items-center justify-center bg-[#060910]/90 p-2 backdrop-blur-sm sm:p-3"
     >
       <img
         src={SCENE_ASSETS.klotskiGateClosed}
@@ -390,7 +392,7 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
         className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20 blur-sm"
       />
 
-      <div className="relative z-10 flex w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-amber-warm/40 bg-[#151820]/95 shadow-[0_28px_90px_rgba(0,0,0,0.85)]">
+      <div className="relative z-10 flex w-full max-w-[min(68rem,96vw)] flex-col overflow-hidden rounded-3xl border border-amber-warm/40 bg-[#151820]/95 shadow-[0_28px_90px_rgba(0,0,0,0.85)]">
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#1c212c] px-5 py-3 text-parchment">
           <div>
@@ -438,9 +440,9 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
         </div>
 
         {/* Content: Board + Optional Solution Guide Side Panel */}
-        <div className="flex flex-col items-center justify-center gap-4 bg-[#0e1117] p-3 sm:flex-row sm:p-5">
+        <div className="flex flex-col items-center justify-center gap-5 bg-[#0e1117] p-3 sm:flex-row sm:p-5">
           {/* Klotski Stone Board */}
-          <div className="relative aspect-[4/5] w-full max-w-[400px] shrink-0 select-none">
+          <div className="relative aspect-[4/5] w-full max-w-[min(560px,calc((100dvh-9.5rem)*4/5))] shrink-0 select-none">
             <img
               src={SCENE_ASSETS.klotskiBoard}
               alt="符文石鎖盤面"

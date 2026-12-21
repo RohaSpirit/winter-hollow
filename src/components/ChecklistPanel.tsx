@@ -35,6 +35,7 @@ interface ChecklistPanelProps {
   onToggleHoldItem: (item: HiddenItem) => void;
   onRequestHintForItem: (item: HiddenItem) => void;
   onTriggerTrueEnding: () => void;
+  onTestMaroBattle?: () => void;
   onChangeVolume: (next: number) => void;
 }
 
@@ -65,6 +66,7 @@ export function ChecklistPanel({
   onToggleHoldItem,
   onRequestHintForItem,
   onTriggerTrueEnding,
+  onTestMaroBattle,
   onChangeVolume,
 }: ChecklistPanelProps) {
   const foundCount = foundItemIds.size;
@@ -479,15 +481,26 @@ export function ChecklistPanel({
               })}
             </ul>
 
-            <button
-              type="button"
-              onClick={onTriggerTrueEnding}
-              className="shrink-0 cursor-pointer rounded-lg border border-toadstool bg-toadstool px-3 py-2 text-xs font-bold text-parchment shadow transition hover:bg-toadstool/90"
-            >
-              {unlockedClueIds.size >= TRUTH_CLUES.length
-                ? "揭穿真相・進入法陣山洞"
-                : "前往法陣山洞・試玩 Boss 戰"}
-            </button>
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={onTriggerTrueEnding}
+                className="cursor-pointer rounded-lg border border-toadstool bg-toadstool px-3 py-2 text-xs font-bold text-parchment shadow transition hover:bg-toadstool/90"
+              >
+                {unlockedClueIds.size >= TRUTH_CLUES.length
+                  ? "揭穿真相・進入法陣山洞"
+                  : "前往法陣山洞・試玩 Boss 戰"}
+              </button>
+              {onTestMaroBattle && (
+                <button
+                  type="button"
+                  onClick={onTestMaroBattle}
+                  className="cursor-pointer rounded-lg border border-[#456C91]/55 bg-[#456C91]/18 px-3 py-1.5 text-xs font-bold text-[#2b4a69] transition hover:bg-[#456C91]/28"
+                >
+                  試玩馬羅線（靈魂共鳴＋8 幕回憶）
+                </button>
+              )}
+            </div>
           </div>
         )}
 

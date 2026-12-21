@@ -2,55 +2,79 @@ import { useState } from "react";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { DARK_MOOD_CLASSES, type DialogueMood } from "@/lib/dialogueTheme";
 
 interface MaroMemoryCutsceneProps {
-  onChooseTrueEnding: () => void;
-  onChooseDarkEnding: () => void;
+  onComplete: () => void;
 }
 
-const MEMORY_SLIDES = [
+const MEMORY_SLIDES: ReadonlyArray<{
+  image: string;
+  speaker: string;
+  mood: DialogueMood;
+  line: string;
+  subline: string;
+}> = [
   {
     image: SCENE_ASSETS.maroMemory1,
     speaker: "馬羅的記憶・其一",
-    line: "「哥哥，這片雪林裡還會再開出春天的花嗎？」",
-    subline: "從前，馬許總是把溫暖的大衣裹在體弱的弟弟身上，替他擋下所有寒風。",
+    mood: "hope",
+    line: "在冰封整座森林的寒冬裡，雪地深處還靜靜開著最後一朵迎春小白花。",
+    subline: "它微弱卻溫柔地散發著春天的氣息，是這片雪林裡僅存的奇蹟。",
   },
   {
     image: SCENE_ASSETS.maroMemory2,
     speaker: "馬羅的記憶・其二",
+    mood: "normal",
     line: "那年冬天特別漫長，山腳下的村莊卻傳來了病重孩子的哭聲。",
-    subline: "村民舉著火把與提燈踏進雪林，傳聞這裡還留著最後一朵能治百病的迎春雛菊。",
+    subline: "村民舉著火把與提燈踏進雪林，傳聞這裡還留著能治百病的迎春雛菊。",
   },
   {
     image: SCENE_ASSETS.maroMemory3,
     speaker: "馬羅的記憶・其三",
+    mood: "hope",
     line: "「只要等到這朵花結出種子，明年春天就能救活大家了……」",
-    subline: "馬羅跪在雪地裡細心護著那朵孤單綻放的小白花，那是森林裡最後的希望。",
+    subline: "馬羅跪在雪地裡細心護著那朵孤單綻放的小花，那是森林裡最後的希望。",
   },
   {
     image: SCENE_ASSETS.maroMemory4,
     speaker: "馬羅的記憶・其四",
+    mood: "danger",
     line: "「快把花交出來！我的孩子已經快撐不住了！」",
     subline: "絕望的父親與村民終究找來了這裡。急著救孩子的父母，與想守護花種的精靈，誰都沒有錯……",
   },
   {
     image: SCENE_ASSETS.maroMemory5,
     speaker: "馬羅的記憶・其五",
+    mood: "danger",
     line: "「不要踩到它——！」",
     subline: "混亂與推擠之間，馬羅用身體護住了花瓣，卻在冰冷的雪地上閉上了眼睛。",
   },
   {
     image: SCENE_ASSETS.maroMemory6,
-    speaker: "馬羅的記憶・終幕",
-    line: "花朵碎在血與雪裡，村民在悔恨中掩面痛哭。當馬許趕到並啟動因果懷錶時——已經太遲了。",
-    subline: "懷錶凍結了時間，卻挽回不了早已消逝的生命。現在，這枚冰晶懷錶正靜靜停在你的面前……",
+    speaker: "馬羅的記憶・其六",
+    mood: "sorrow",
+    line: "花朵碎在血與雪裡，村民在悔恨與震驚中跪地痛哭。",
+    subline: "等不到春天的祈願落空了，雪林裡只剩下再也喚不醒的小小身影。",
   },
-] as const;
+  {
+    image: SCENE_ASSETS.maroMemory7,
+    speaker: "馬羅的記憶・其七",
+    mood: "warm",
+    line: "「哥哥，這片雪林裡……還會再開出春天的花嗎？」",
+    subline: "從前馬許總是把溫暖的大衣裹在弟弟身上；可當他這一次趕到現場時，懷裡只剩下冰冷。",
+  },
+  {
+    image: SCENE_ASSETS.maroMemory8,
+    speaker: "馬羅的記憶・終幕",
+    mood: "curse",
+    line: "「不准結束……我不准時間就這樣帶走你——！」",
+    subline:
+      "馬許在崩潰與痛哭中強行啟動因果懷錶，凍結了整片森林的四季。隨著記憶拼圖歸位，無名小幽靈在微光中顯露了真正的模樣——「我叫馬羅……謝謝你幫我找回名字。」",
+  },
+];
 
-export function MaroMemoryCutscene({
-  onChooseTrueEnding,
-  onChooseDarkEnding,
-}: MaroMemoryCutsceneProps) {
+export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
   const [step, setStep] = useState(0);
   const slide = MEMORY_SLIDES[step];
   if (!slide) return null;
@@ -95,10 +119,14 @@ export function MaroMemoryCutscene({
         <div className="border-t border-white/10 bg-[#121722] px-5 py-4 text-parchment sm:px-7 sm:py-5">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div key={step} className="animate-fade-in-story min-w-0 flex-1">
-              <span className="inline-block rounded-full border border-frost/35 bg-frost/15 px-3 py-0.5 text-[11px] font-bold tracking-wider text-[#bae6fd]">
+              <span
+                className={`inline-block rounded-full border px-3 py-0.5 text-[11px] font-bold tracking-wider ${DARK_MOOD_CLASSES[slide.mood].badge}`}
+              >
                 {slide.speaker}（{step + 1}/{MEMORY_SLIDES.length}）
               </span>
-              <p className="mt-1.5 font-serif-story text-sm font-semibold text-parchment sm:text-base md:text-lg">
+              <p
+                className={`mt-1.5 font-serif-story text-sm font-semibold sm:text-base md:text-lg ${DARK_MOOD_CLASSES[slide.mood].text}`}
+              >
                 {slide.line}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-parchment/75 sm:text-sm">
@@ -115,28 +143,16 @@ export function MaroMemoryCutscene({
                 繼續回憶 ›
               </button>
             ) : (
-              <div className="flex shrink-0 flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playDoorMonsterOpen();
-                    onChooseDarkEnding();
-                  }}
-                  className="cursor-pointer rounded-xl border border-[#7dd3fc]/35 bg-[#1e293b] px-4 py-2.5 text-xs font-bold text-[#bae6fd] transition hover:bg-[#334155] sm:text-sm"
-                >
-                  拾起冰晶懷錶（延續輪迴）
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.playCompleteFanfare();
-                    onChooseTrueEnding();
-                  }}
-                  className="cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffdf94] px-5 py-2.5 text-xs font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-sm"
-                >
-                  讓懷錶停下・走向下一個四季 →
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playCompleteFanfare();
+                  onComplete();
+                }}
+                className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffdf94] px-5 py-2.5 text-xs font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-sm"
+              >
+                喚醒馬羅幽靈 →
+              </button>
             )}
           </div>
         </div>

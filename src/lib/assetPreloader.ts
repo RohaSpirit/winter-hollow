@@ -98,6 +98,8 @@ const SCENE_ADJACENT_ASSETS: Record<SceneId, readonly string[]> = {
     SCENE_ASSETS.maroMemory4,
     SCENE_ASSETS.maroMemory5,
     SCENE_ASSETS.maroMemory6,
+    SCENE_ASSETS.maroMemory7,
+    SCENE_ASSETS.maroMemory8,
   ],
   canyon: [
     SCENE_ASSETS.cave,
@@ -128,6 +130,8 @@ const SCENE_ADJACENT_ASSETS: Record<SceneId, readonly string[]> = {
     SCENE_ASSETS.bossPhase2,
     SCENE_ASSETS.bossPhase3,
     SCENE_ASSETS.bossSkillPhase3,
+    SCENE_ASSETS.maroGuardBoy,
+    SCENE_ASSETS.maroGuardGirl,
     SCENE_ASSETS.bossFarewell,
     SCENE_ASSETS.bossSigil,
     SCENE_ASSETS.bossSkillSlash,

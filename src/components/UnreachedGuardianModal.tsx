@@ -19,7 +19,7 @@ const HORIZON_Y = 305;
 const GROUND_BOTTOM = 695;
 const MAX_PLAYER_HP = 3;
 const STAGE1_NODES = 5;
-const STAGE2_NODES = 4;
+const STAGE2_NODES = 3;
 
 interface Phase2Form {
   key: "souls" | "clock" | "legion";
@@ -419,17 +419,16 @@ export function UnreachedGuardianModal({
     const spawnWraiths = () => {
       wraiths.length = 0;
       const spots = [
-        { x: -0.78, z: 0.82, speed: 0.42 },
-        { x: 0.78, z: 0.82, speed: 0.45 },
-        { x: -0.35, z: 0.9, speed: 0.4 },
-        { x: 0.35, z: 0.9, speed: 0.48 },
+        { x: -0.75, z: 0.82, speed: 0.29 },
+        { x: 0.75, z: 0.82, speed: 0.32 },
+        { x: 0, z: 0.9, speed: 0.27 },
       ];
       spots.forEach((s, idx) => {
         wraiths.push({
           x: s.x,
           z: s.z,
-          phase: idx * 1.7,
-          stunTimer: 0.45,
+          phase: idx * 2.1,
+          stunTimer: 0.7,
           speed: s.speed,
         });
       });
@@ -458,7 +457,8 @@ export function UnreachedGuardianModal({
       currentStage = 2;
       litCount = 0;
       activeFormStep = 0;
-      pInvuln = 0.95;
+      pHp = Math.min(MAX_PLAYER_HP, pHp + 1);
+      pInvuln = 1.05;
       slowTimer = 0;
       windTimer = 0;
       windForce = 0;
@@ -466,9 +466,10 @@ export function UnreachedGuardianModal({
       chessboard = null;
       spawnWraiths();
       beacon = spawnBeacon();
-      skillCooldown = 0.65;
+      skillCooldown = 1.05;
       setStage(2);
       setNodesLit(0);
+      setPlayerHp(pHp);
       setPlayerHp(pHp);
       setSlowActive(false);
       setWindDir(0);
@@ -619,22 +620,22 @@ export function UnreachedGuardianModal({
             kind: "lane",
             x: swing,
             z: 0.58,
-            rx: 0.25,
+            rx: 0.24,
             rz: 0.46,
-            warnTimer: 0.78,
-            warnMax: 0.78,
-            activeTimer: 0.52,
+            warnTimer: 1.05,
+            warnMax: 1.05,
+            activeTimer: 0.5,
             hitPlayer: false,
           });
           hazards.push({
             kind: "circle",
             x: px,
             z: pz,
-            rx: 0.25,
-            rz: 0.16,
-            warnTimer: 0.84,
-            warnMax: 0.84,
-            activeTimer: 0.55,
+            rx: 0.23,
+            rz: 0.15,
+            warnTimer: 1.1,
+            warnMax: 1.1,
+            activeTimer: 0.5,
             hitPlayer: false,
             isFrost: true,
           });
@@ -646,22 +647,22 @@ export function UnreachedGuardianModal({
             kind: "lane",
             x: Math.max(-0.72, Math.min(0.72, -0.4 + offset)),
             z: 0.58,
-            rx: 0.22,
+            rx: 0.21,
             rz: 0.45,
-            warnTimer: 0.82,
-            warnMax: 0.82,
-            activeTimer: 0.5,
+            warnTimer: 1.08,
+            warnMax: 1.08,
+            activeTimer: 0.48,
             hitPlayer: false,
           });
           hazards.push({
             kind: "lane",
             x: Math.max(-0.72, Math.min(0.72, 0.4 + offset)),
             z: 0.58,
-            rx: 0.22,
+            rx: 0.21,
             rz: 0.45,
-            warnTimer: 0.82,
-            warnMax: 0.82,
-            activeTimer: 0.5,
+            warnTimer: 1.08,
+            warnMax: 1.08,
+            activeTimer: 0.48,
             hitPlayer: false,
           });
           setBossLine("「整支旅團都倒在山洞外頭……你一個人又怎麼可能跨得過去！」");
@@ -671,11 +672,11 @@ export function UnreachedGuardianModal({
             kind: "beam",
             x: px,
             z: 0.58,
-            rx: 0.28,
+            rx: 0.25,
             rz: 0.46,
-            warnTimer: 0.78,
-            warnMax: 0.78,
-            activeTimer: 0.55,
+            warnTimer: 1.05,
+            warnMax: 1.05,
+            activeTimer: 0.52,
             hitPlayer: false,
           });
           setBossLine("「不要走進那座山洞……裡面沒有救贖，只有永遠醒不過來的夢！」");
@@ -685,11 +686,11 @@ export function UnreachedGuardianModal({
             kind: "circle",
             x: px,
             z: pz,
-            rx: 0.28,
-            rz: 0.18,
-            warnTimer: 0.82,
-            warnMax: 0.82,
-            activeTimer: 0.6,
+            rx: 0.25,
+            rz: 0.16,
+            warnTimer: 1.12,
+            warnMax: 1.12,
+            activeTimer: 0.55,
             hitPlayer: false,
             isFrost: true,
           });
@@ -894,7 +895,7 @@ export function UnreachedGuardianModal({
             if (currentStage === 2) {
               // Brief stun wave on nearby wraiths when soothing a Soul Core
               for (const w of wraiths) {
-                w.stunTimer = Math.max(w.stunTimer, 0.85);
+                w.stunTimer = Math.max(w.stunTimer, 1.4);
               }
               activeFormStep = Math.min(2, litCount);
               setPhase2FormIdx(activeFormStep);
@@ -945,7 +946,7 @@ export function UnreachedGuardianModal({
             const hitDist = Math.hypot(px - w.x, (pz - w.z) * 1.3);
             if (dashTimer > 0 && hitDist < 0.28) {
               // Dash through wraith to stun & knock back!
-              w.stunTimer = 1.8;
+              w.stunTimer = 2.4;
               w.x = Math.max(-0.82, Math.min(0.82, w.x - (dx / dist) * 0.35));
               w.z = Math.max(0.22, Math.min(0.9, w.z - (dz / dist) * 0.24));
               const wp = project25D(w.x, w.z);
@@ -960,7 +961,7 @@ export function UnreachedGuardianModal({
 
         skillCooldown -= dt;
         if (skillCooldown <= 0) {
-          skillCooldown = currentStage === 1 ? 0.95 : 0.78;
+          skillCooldown = currentStage === 1 ? 0.95 : 1.28;
           castSkill();
         }
 

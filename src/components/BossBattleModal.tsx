@@ -12,7 +12,7 @@ interface BossBattleModalProps {
   onDefeat: (reasonText: string) => void;
 }
 
-type BossSkillKind = "slash" | "roar" | "beam" | "mushroom" | "sigils";
+type BossSkillKind = "slash" | "roar" | "beam" | "mushroom" | "sigils" | "phase3";
 
 const BOSS_SKILL_META: Record<
   BossSkillKind,
@@ -43,6 +43,11 @@ const BOSS_SKILL_META: Record<
     label: "⚠ 輪迴封印陣！快點擊擊破 4 個魔法陣！",
     colorClass: "text-[#fde047] border-[#facc15]/80",
   },
+  phase3: {
+    src: SCENE_ASSETS.bossSkillPhase3,
+    label: "⚠ 大罪菌主・奧術能量爆發！",
+    colorClass: "text-[#e9d5ff] border-[#c084fc]/80",
+  },
 };
 
 const PRE_BATTLE_DIALOGUES = [
@@ -66,7 +71,11 @@ const MAX_BOSS_HP = 300;
 const FROST_SLOW_DURATION = 15.0;
 const FROST_SLOW_MULTIPLIER = 0.65;
 
-function cutoutCornerBackground(img: HTMLImageElement): HTMLCanvasElement | null {
+function cutoutCornerBackground(
+  img: HTMLImageElement,
+  threshold = 85,
+  removeBright = true,
+): HTMLCanvasElement | null {
   const w = img.naturalWidth;
   const h = img.naturalHeight;
   if (w <= 0 || h <= 0) return null;
@@ -98,7 +107,7 @@ function cutoutCornerBackground(img: HTMLImageElement): HTMLCanvasElement | null
     const b = data[p + 2] ?? 0;
     const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
     const brightness = (r + g + b) / 3;
-    return dist <= 85 || brightness > 215;
+    return dist <= threshold || (removeBright && brightness > 215);
   };
 
   const enqueue = (x: number, y: number) => {
@@ -189,6 +198,16 @@ interface DashGhost {
   life: number;
 }
 
+interface MushroomMinion {
+  x: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  phase: number;
+  hitFlash: number;
+  speed: number;
+}
+
 interface RandomSigilTarget {
   id: number;
   leftPct: number;
@@ -238,6 +257,7 @@ export function BossBattleModal({
   );
 
   const [showMaroReviveCutscene, setShowMaroReviveCutscene] = useState(false);
+  const [maroReviveStep, setMaroReviveStep] = useState<0 | 1>(0);
 
   const canMaroReviveRef = useRef(canMaroRevive);
   const reviveResumeRef = useRef<(() => void) | null>(null);
@@ -255,12 +275,6 @@ export function BossBattleModal({
   const inIntro = introIndex < PRE_BATTLE_DIALOGUES.length;
   const currentIntro = inIntro ? PRE_BATTLE_DIALOGUES[introIndex] : null;
   const isControlLocked = Boolean(inIntro && currentIntro?.mood === "dark");
-
-  const advanceIntro = () => {
-    if (!inIntro || isControlLocked) return;
-    audioEngine.playWoodTap();
-    setIntroIndex((prev) => prev + 1);
-  };
 
   useEffect(() => {
     let cancelled = false;
@@ -287,26 +301,29 @@ export function BossBattleModal({
     };
   }, []);
 
+  // Block skipping pre-battle dialogue via Enter or Space
   useEffect(() => {
     if (!inIntro) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isControlLocked) {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-        return;
-      }
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         e.stopPropagation();
-        audioEngine.playWoodTap();
-        setIntroIndex((prev) => prev + 1);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [inIntro, isControlLocked]);
+  }, [inIntro]);
+
+  // Auto-advance pre-battle dialogue lines (unskippable)
+  useEffect(() => {
+    if (!inIntro || isControlLocked || !currentIntro) return;
+    const delayMs = Math.max(2400, currentIntro.text.length * 95 + 1100);
+    const timer = window.setTimeout(() => {
+      audioEngine.playWoodTap();
+      setIntroIndex((prev) => prev + 1);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [inIntro, isControlLocked, introIndex, currentIntro]);
 
   useEffect(() => {
     if (!isControlLocked) {
@@ -370,11 +387,13 @@ export function BossBattleModal({
     const initCutout = (
       img: HTMLImageElement,
       assign: (c: HTMLCanvasElement | null) => void,
+      threshold = 85,
+      removeBright = true,
     ) => {
       if (img.complete && img.naturalWidth > 0) {
-        assign(cutoutCornerBackground(img));
+        assign(cutoutCornerBackground(img, threshold, removeBright));
       } else {
-        img.onload = () => assign(cutoutCornerBackground(img));
+        img.onload = () => assign(cutoutCornerBackground(img, threshold, removeBright));
       }
     };
     initCutout(imgBoss1, (c) => {
@@ -383,9 +402,14 @@ export function BossBattleModal({
     initCutout(imgBoss2, (c) => {
       boss2Cutout = c;
     });
-    initCutout(imgBoss3, (c) => {
-      boss3Cutout = c;
-    });
+    initCutout(
+      imgBoss3,
+      (c) => {
+        boss3Cutout = c;
+      },
+      45,
+      false,
+    );
     initCutout(imgSigil, (c) => {
       sigilCutout = c;
     });
@@ -420,6 +444,7 @@ export function BossBattleModal({
     let bossHitFlash = 0;
     let bossShake = 0;
     let skillCooldown = 0.45;
+    let minionSpawnTimer = 0.4;
     let isCastingSkill = false;
     let cutinTimer: number | null = null;
     let activeSigils: RandomSigilTarget[] = [];
@@ -431,14 +456,16 @@ export function BossBattleModal({
     const bombs: MushroomBomb[] = [];
     const sparks: HitSpark[] = [];
     const ghosts: DashGhost[] = [];
+    const minions: MushroomMinion[] = [];
 
     const handlePlayerDeath = (reason: string) => {
-      if (canMaroReviveRef.current && !maroReviveUsed) {
+      if (currentPhase === 3 && canMaroReviveRef.current && !maroReviveUsed) {
         maroReviveUsed = true;
         revivePaused = true;
         hazards.length = 0;
         bombs.length = 0;
         bolts.length = 0;
+        minions.length = 0;
         activeSigils = [];
         sigilCountdown = 0;
         mouseDown = false;
@@ -452,6 +479,7 @@ export function BossBattleModal({
         setShowDecoy(false);
         setRandomSigils([]);
         setSigilTimeLeft(0);
+        setMaroReviveStep(0);
         setShowMaroReviveCutscene(true);
         return;
       }
@@ -471,7 +499,7 @@ export function BossBattleModal({
     };
 
     const damagePlayer = (reason: string) => {
-      if (settled || revivePaused || pInvuln > 0) return;
+      if (settled || revivePaused || pInvuln > 0 || maroReviveUsed) return;
       audioEngine.playStumble();
       pHp = Math.max(0, pHp - 1);
       pInvuln = 0.75;
@@ -487,6 +515,11 @@ export function BossBattleModal({
           life: 0.45,
           color: "#ff5c5c",
         });
+      }
+
+      if (currentPhase === 3 && canMaroReviveRef.current && !maroReviveUsed && pHp <= 1) {
+        handlePlayerDeath(reason);
+        return;
       }
 
       if (pHp <= 0) {
@@ -859,6 +892,36 @@ export function BossBattleModal({
         b.x += b.vx * dt;
         b.z += b.vz * dt;
 
+        // Check hit on Phase 3 chasing mushroom minions
+        let hitMinion = false;
+        for (let mIdx = minions.length - 1; mIdx >= 0; mIdx -= 1) {
+          const m = minions[mIdx];
+          if (!m) continue;
+          if (Math.hypot(b.x - m.x, (b.z - m.z) * 1.35) < 0.14) {
+            bolts.splice(i, 1);
+            hitMinion = true;
+            m.hp -= 1;
+            m.hitFlash = 0.12;
+            const mp = project25D(m.x, m.z);
+            for (let s = 0; s < 5; s += 1) {
+              sparks.push({
+                sx: mp.sx,
+                sy: mp.sy - 20 * mp.scale,
+                vx: (Math.random() - 0.5) * 140,
+                vy: (Math.random() - 0.5) * 140,
+                life: 0.25,
+                color: m.hp <= 0 ? "#fbbf24" : "#fb923c",
+              });
+            }
+            if (m.hp <= 0) {
+              minions.splice(mIdx, 1);
+              audioEngine.playWoodTap();
+            }
+            break;
+          }
+        }
+        if (hitMinion) continue;
+
         // Hit Boss at z >= 0.96, |x| <= 0.38
         if (b.z >= 0.95 && Math.abs(b.x) <= 0.42) {
           bolts.splice(i, 1);
@@ -889,9 +952,12 @@ export function BossBattleModal({
             );
           } else if (currentPhase === 2 && bHp <= Math.round(MAX_BOSS_HP * 0.3)) {
             currentPhase = 3;
+            bHp = MAX_BOSS_HP;
+            setBossHp(MAX_BOSS_HP);
             setPhase(3);
+            minionSpawnTimer = 0.25;
             audioEngine.playDoorMonsterOpen();
-            showSkillCutin("roar");
+            showSkillCutin("phase3");
             setBossReveal({
               id: Date.now() + Math.random(),
               variant: "boss",
@@ -930,6 +996,10 @@ export function BossBattleModal({
           activeSigils = [];
           setRandomSigils([]);
           setSigilTimeLeft(0);
+          if (maroReviveUsed) {
+            setBossLine("「什麼？！連輪迴封印陣都被馬羅的藍光護盾擋下了？！」");
+            return;
+          }
           audioEngine.playStumble();
           pHp = pHp <= 1 ? 0 : Math.floor(pHp / 2);
           pInvuln = 0.8;
@@ -966,6 +1036,58 @@ export function BossBattleModal({
           }
           if (h.activeTimer <= 0) {
             hazards.splice(i, 1);
+          }
+        }
+      }
+
+      // 5b. Phase 3 Chasing Mushroom Minions
+      if (currentPhase === 3) {
+        minionSpawnTimer -= dt;
+        if (minionSpawnTimer <= 0 && minions.length < 5) {
+          minionSpawnTimer = 2.4;
+          minions.push({
+            x: (Math.random() - 0.5) * 1.2,
+            z: 0.92,
+            hp: 2,
+            maxHp: 2,
+            phase: Math.random() * Math.PI * 2,
+            hitFlash: 0,
+            speed: 0.34 + Math.random() * 0.08,
+          });
+        }
+
+        for (let i = minions.length - 1; i >= 0; i -= 1) {
+          const m = minions[i];
+          if (!m) continue;
+          m.phase += dt * 9;
+          if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
+
+          const dx = px - m.x;
+          const dz = pz - m.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          m.x += (dx / dist) * m.speed * dt;
+          m.z += (dz / dist) * m.speed * 0.72 * dt;
+
+          const hitDist = Math.hypot(px - m.x, (pz - m.z) * 1.35);
+          if (dashTimer > 0 && hitDist < 0.22) {
+            const mp = project25D(m.x, m.z);
+            for (let s = 0; s < 8; s += 1) {
+              sparks.push({
+                sx: mp.sx,
+                sy: mp.sy - 20 * mp.scale,
+                vx: (Math.random() - 0.5) * 160,
+                vy: (Math.random() - 0.5) * 160,
+                life: 0.28,
+                color: "#fbbf24",
+              });
+            }
+            minions.splice(i, 1);
+            audioEngine.playWoodTap();
+          } else if (hitDist < 0.14 && pInvuln <= 0 && dashTimer <= 0) {
+            minions.splice(i, 1);
+            damagePlayer(
+              "你在大罪菌主馬許的菌絲與追蹤蘑菇怪圍攻下力竭倒下……",
+            );
           }
         }
       }
@@ -1156,7 +1278,7 @@ export function BossBattleModal({
 
       // Hide idle Boss sprite while skill animation replaces it!
       if (bossRaw.complete && bossRaw.naturalWidth > 0 && !isCastingSkill) {
-        const drawH = currentPhase === 1 ? 235 : currentPhase === 2 ? 260 : 285;
+        const drawH = currentPhase === 1 ? 235 : currentPhase === 2 ? 260 : 325;
         const drawW = (bossRaw.naturalWidth / bossRaw.naturalHeight) * drawH;
         ctx.save();
         if (bossHitFlash > 0) {
@@ -1189,6 +1311,57 @@ export function BossBattleModal({
         ctx.fill();
         ctx.fillStyle = "#fff1d0";
         ctx.fillRect(p.sx - 4 * p.scale, p.sy - arcHeight, 8 * p.scale, 10 * p.scale);
+        ctx.restore();
+      }
+
+      // Phase 3 Chasing Mushroom Minions
+      for (const m of minions) {
+        const mp = project25D(m.x, m.z);
+        const hop = Math.abs(Math.sin(m.phase)) * 8 * mp.scale;
+        ctx.save();
+        ctx.fillStyle = "rgba(0, 0, 0, 0.4)";
+        ctx.beginPath();
+        ctx.ellipse(mp.sx, mp.sy, 16 * mp.scale, 6 * mp.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Stem
+        ctx.fillStyle = m.hitFlash > 0 ? "#ffffff" : "#fef3c7";
+        ctx.beginPath();
+        ctx.roundRect(
+          mp.sx - 8 * mp.scale,
+          mp.sy - 20 * mp.scale - hop,
+          16 * mp.scale,
+          18 * mp.scale,
+          4 * mp.scale,
+        );
+        ctx.fill();
+
+        // Cap
+        ctx.fillStyle = m.hitFlash > 0 ? "#fde047" : "#ef4444";
+        ctx.beginPath();
+        ctx.arc(
+          mp.sx,
+          mp.sy - 20 * mp.scale - hop,
+          17 * mp.scale,
+          Math.PI,
+          0,
+        );
+        ctx.closePath();
+        ctx.fill();
+
+        // White spots
+        ctx.fillStyle = "#fffbeb";
+        ctx.beginPath();
+        ctx.arc(mp.sx - 7 * mp.scale, mp.sy - 26 * mp.scale - hop, 3 * mp.scale, 0, Math.PI * 2);
+        ctx.arc(mp.sx + 6 * mp.scale, mp.sy - 28 * mp.scale - hop, 3.2 * mp.scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Angry eyes
+        ctx.fillStyle = "#450a0a";
+        ctx.beginPath();
+        ctx.arc(mp.sx - 3.5 * mp.scale, mp.sy - 13 * mp.scale - hop, 2 * mp.scale, 0, Math.PI * 2);
+        ctx.arc(mp.sx + 3.5 * mp.scale, mp.sy - 13 * mp.scale - hop, 2 * mp.scale, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
 
@@ -1254,6 +1427,47 @@ export function BossBattleModal({
       }
       ctx.restore();
 
+      // Maro Blessing Blue Aura Shield (active after Maro revives/blesses the player)
+      if (maroReviveUsed) {
+        const shieldCx = pProj.sx;
+        const shieldCy = pProj.sy - 42 * pScale - walkBob;
+        const pulseR = (52 + Math.sin(t * 4.5) * 4) * pScale;
+        ctx.save();
+        const aura = ctx.createRadialGradient(
+          shieldCx,
+          shieldCy,
+          pulseR * 0.25,
+          shieldCx,
+          shieldCy,
+          pulseR * 1.15,
+        );
+        aura.addColorStop(0, "rgba(186, 230, 253, 0.08)");
+        aura.addColorStop(0.65, "rgba(56, 189, 248, 0.28)");
+        aura.addColorStop(1, "rgba(14, 165, 233, 0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(shieldCx, shieldCy, pulseR * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "rgba(125, 211, 252, 0.82)";
+        ctx.lineWidth = 2.4;
+        ctx.shadowColor = "#38bdf8";
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(shieldCx, shieldCy, pulseR * 0.9, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.translate(shieldCx, shieldCy);
+        ctx.rotate(t * 1.4);
+        ctx.setLineDash([7, 6]);
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.65)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, pulseR * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Hit Sparks
       for (const s of sparks) {
         ctx.save();
@@ -1294,6 +1508,8 @@ export function BossBattleModal({
   }, [inIntro, playerGender]);
 
   const cutinMeta = activeCutin ? BOSS_SKILL_META[activeCutin.kind] : null;
+  const cutinSrc =
+    phase === 3 && cutinMeta ? SCENE_ASSETS.bossSkillPhase3 : cutinMeta?.src;
   const showBossHud = !inIntro || currentIntro?.mood === "dark";
 
   return (
@@ -1503,27 +1719,30 @@ export function BossBattleModal({
                     </div>
                   )}
 
-                  <button
-                    type="button"
-                    disabled={isControlLocked}
-                    onClick={advanceIntro}
-                    className={`rounded-xl border px-4 py-1.5 text-xs font-semibold transition-all duration-150 sm:text-sm ${
-                      forceStage === "pressed"
-                        ? "pointer-events-none scale-90 border-[#ff5252] bg-[#dc2626] text-white shadow-[0_0_26px_rgba(255,60,60,0.9)] ring-2 ring-[#fca5a5]"
-                        : isControlLocked
-                          ? "pointer-events-none border-[#f87171]/55 bg-[#7f1d1d]/85 text-[#fee2e2]"
-                          : "cursor-pointer border-amber-glow/55 bg-amber-glow/20 text-[#ffe5a3] hover:bg-amber-glow/30"
-                    }`}
-                  >
-                    {isControlLocked ? "進入戰鬥 ▶" : "下一步 ▶"}
-                  </button>
+                  {isControlLocked ? (
+                    <button
+                      type="button"
+                      disabled
+                      className={`pointer-events-none rounded-xl border px-4 py-1.5 text-xs font-semibold transition-all duration-150 sm:text-sm ${
+                        forceStage === "pressed"
+                          ? "scale-90 border-[#ff5252] bg-[#dc2626] text-white shadow-[0_0_26px_rgba(255,60,60,0.9)] ring-2 ring-[#fca5a5]"
+                          : "border-[#f87171]/55 bg-[#7f1d1d]/85 text-[#fee2e2]"
+                      }`}
+                    >
+                      進入戰鬥 ▶
+                    </button>
+                  ) : (
+                    <span className="text-[11px] tracking-wider text-parchment/50">
+                      劇情自動演出中…
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
           )}
 
-          {/* Skill Animation (replaces Boss sprite directly over the altar in Phase 2!) */}
-          {activeCutin && cutinMeta && (
+          {/* Skill Animation */}
+          {activeCutin && cutinMeta && cutinSrc && (
             <div
               style={{ left: "50%", top: "30%" }}
               className="pointer-events-none absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
@@ -1531,10 +1750,14 @@ export function BossBattleModal({
               <div className="relative flex items-center justify-center rounded-full bg-[radial-gradient(circle,rgba(5,5,10,0.92)_42%,rgba(5,5,10,0.55)_68%,transparent_100%)] p-2">
                 <img
                   key={`${activeCutin.kind}-${activeCutin.id}`}
-                  src={cutinMeta.src}
+                  src={cutinSrc}
                   alt={cutinMeta.label}
                   draggable={false}
-                  className="h-56 w-auto object-contain mix-blend-screen [mask-image:radial-gradient(ellipse_at_center,black_65%,transparent_100%)] drop-shadow-[0_0_28px_rgba(120,200,255,0.65)] sm:h-72"
+                  className={
+                    phase === 3
+                      ? "h-64 w-auto rounded-2xl object-contain [mask-image:radial-gradient(ellipse_at_center,black_75%,transparent_100%)] drop-shadow-[0_0_32px_rgba(192,132,252,0.7)] sm:h-80"
+                      : "h-56 w-auto object-contain mix-blend-screen [mask-image:radial-gradient(ellipse_at_center,black_65%,transparent_100%)] drop-shadow-[0_0_28px_rgba(120,200,255,0.65)] sm:h-72"
+                  }
                 />
               </div>
               <span
@@ -1586,46 +1809,88 @@ export function BossBattleModal({
             </>
           )}
 
-          {/* Maro First-Death Revival Cutscene Overlay */}
+          {/* Maro Guardian Revival 2-Step Story Cutscene Overlay */}
           {showMaroReviveCutscene && (
-            <div className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#060c18]/92 p-6 text-center backdrop-blur-md">
-              <div className="relative mb-3 flex items-center justify-center">
-                <div
-                  aria-hidden="true"
-                  className="absolute size-48 animate-pulse rounded-full bg-[radial-gradient(circle,rgba(125,211,252,0.45)_0%,rgba(253,224,71,0.16)_52%,transparent_75%)] blur-md sm:size-60"
-                />
-                {introSprites.maroSmile && (
+            <div className="animate-fade-in-story absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#060c18]/94 p-4 text-center backdrop-blur-md sm:p-6">
+              {maroReviveStep === 0 ? (
+                <>
+                  <div className="relative mb-3 flex items-center justify-center">
+                    <div
+                      aria-hidden="true"
+                      className="absolute size-48 animate-pulse rounded-full bg-[radial-gradient(circle,rgba(125,211,252,0.45)_0%,rgba(253,224,71,0.16)_52%,transparent_75%)] blur-md sm:size-60"
+                    />
+                    {introSprites.maroSmile && (
+                      <img
+                        src={introSprites.maroSmile}
+                        alt="微笑揮手拉起玩家的馬羅"
+                        draggable={false}
+                        className="relative z-10 max-h-44 w-auto object-contain drop-shadow-[0_0_24px_rgba(125,211,252,0.6)] sm:max-h-56"
+                      />
+                    )}
+                  </div>
+
+                  <span className="rounded-full border border-[#7dd3fc]/50 bg-[#0f2942]/80 px-3 py-0.5 text-xs font-semibold tracking-widest text-[#7dd3fc]">
+                    馬羅的救援・其一
+                  </span>
+
+                  <p className="mt-4 max-w-xl font-(--font-serif-story) text-base leading-relaxed text-[#e0f2fe] sm:text-xl">
+                    「別放棄……抓緊我的手。這一次，我會把你從哥哥的冬天裡拉回來！」
+                  </p>
+
+                  <p className="mt-2 text-xs text-[#bae6fd]/75">
+                    你倒下的瞬間，一道熟悉而溫暖的靈魂力量將你從雪地裡拉了起來（意志已完全恢復）。
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playFindChime(3);
+                      setMaroReviveStep(1);
+                    }}
+                    className="mt-6 cursor-pointer rounded-xl border border-[#7dd3fc]/70 bg-[#0284c7]/80 px-6 py-2.5 text-sm font-bold text-white shadow-[0_0_24px_rgba(56,189,248,0.5)] transition hover:bg-[#0ea5e9]"
+                  >
+                    握住馬羅的手 ›
+                  </button>
+                </>
+              ) : (
+                <div className="animate-fade-in-story absolute inset-0 flex flex-col justify-end overflow-hidden bg-black">
                   <img
-                    src={introSprites.maroSmile}
-                    alt="微笑揮手拉起玩家的馬羅"
+                    src={
+                      playerGender === "girl"
+                        ? SCENE_ASSETS.maroGuardGirl
+                        : SCENE_ASSETS.maroGuardBoy
+                    }
+                    alt="馬羅化作藍光護盾守護主角"
                     draggable={false}
-                    className="relative z-10 max-h-44 w-auto object-contain drop-shadow-[0_0_24px_rgba(125,211,252,0.6)] sm:max-h-56"
+                    className="absolute inset-0 h-full w-full object-cover"
                   />
-                )}
-              </div>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(6,12,24,0.94)_0%,rgba(6,12,24,0.45)_34%,transparent_65%)]"
+                  />
 
-              <span className="rounded-full border border-[#7dd3fc]/50 bg-[#0f2942]/80 px-3 py-0.5 text-xs font-semibold tracking-widest text-[#7dd3fc]">
-                馬羅的救援 · 意志重燃
-              </span>
+                  <div className="relative z-10 flex flex-col items-center px-6 pb-6 pt-8 text-center sm:px-10 sm:pb-8">
+                    <span className="rounded-full border border-[#7dd3fc]/55 bg-[#0f2942]/85 px-3.5 py-0.5 text-xs font-semibold tracking-widest text-[#7dd3fc] backdrop-blur-xs">
+                      馬羅的祝福・藍光護盾常駐無敵
+                    </span>
 
-              <p className="mt-4 max-w-xl font-(--font-serif-story) text-base leading-relaxed text-[#e0f2fe] sm:text-xl">
-                「別放棄……抓緊我的手。這一次，我會把你從哥哥的冬天裡拉回來！」
-              </p>
+                    <p className="mt-2.5 max-w-2xl font-(--font-serif-story) text-base font-semibold leading-relaxed text-[#e0f2fe] drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] sm:text-xl">
+                      「哥哥的執念就由我來承受——帶著我的微光，去結束這個永冬吧！」
+                    </p>
 
-              <p className="mt-2 text-xs text-[#bae6fd]/75">
-                你倒下的瞬間，一道熟悉而溫暖的靈魂力量將你從雪地裡拉了起來（意志已完全恢復）。
-              </p>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowMaroReviveCutscene(false);
-                  reviveResumeRef.current?.();
-                }}
-                className="mt-6 cursor-pointer rounded-xl border border-[#7dd3fc]/70 bg-[#0284c7]/80 px-6 py-2.5 text-sm font-bold text-white shadow-[0_0_24px_rgba(56,189,248,0.5)] transition hover:bg-[#0ea5e9]"
-              >
-                握住馬羅的手・起身再戰 ▶
-              </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMaroReviveCutscene(false);
+                        reviveResumeRef.current?.();
+                      }}
+                      className="mt-4 cursor-pointer rounded-xl bg-gradient-to-r from-[#38bdf8] to-[#7dd3fc] px-7 py-2.5 text-sm font-bold text-[#082f49] shadow-[0_0_26px_rgba(56,189,248,0.65)] transition hover:brightness-105"
+                    >
+                      帶著馬羅的祝福，繼續戰鬥 ▶
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

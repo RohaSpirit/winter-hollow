@@ -2,6 +2,7 @@ import { useState } from "react";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { DARK_MOOD_CLASSES, type DialogueMood } from "@/lib/dialogueTheme";
 import type { PlayerGender } from "@/types";
 
 interface CaveGateCutsceneProps {
@@ -13,6 +14,7 @@ interface CaveGateCutsceneProps {
 interface CutsceneSlide {
   image: string;
   speaker: string;
+  mood: DialogueMood;
   line: string;
   subline: string;
 }
@@ -24,6 +26,7 @@ function getCaveGateSlides(gender: PlayerGender): CutsceneSlide[] {
     {
       image: SCENE_ASSETS.klotskiGateClosed,
       speaker: "峽谷盡頭・封印石門",
+      mood: "curse",
       line: "穿過未至者點亮的燈火長廊，一座刻滿冰霜符文的沉重石門死死擋在山洞入口。",
       subline:
         "門縫間透出微弱的冰藍微光與低沉的齒輪滴答聲，彷彿某個龐大的時間法陣正在門後運轉。",
@@ -31,6 +34,7 @@ function getCaveGateSlides(gender: PlayerGender): CutsceneSlide[] {
     {
       image: SCENE_ASSETS.klotskiGateClosed,
       speaker: isBoy ? "提燈少年" : "圍巾少女",
+      mood: "warm",
       line: isBoy
         ? "「石門中央嵌著一塊會滑動的符文石盤……那枚雪花懷錶，被周圍的石塊卡住了。」"
         : "「這些符文石塊之間留有一格空隙，只要把中央的雪花懷錶移到下方出口，石門就會鬆動吧。」",
@@ -40,6 +44,7 @@ function getCaveGateSlides(gender: PlayerGender): CutsceneSlide[] {
     {
       image: SCENE_ASSETS.klotskiBoard,
       speaker: "洞口符文石鎖",
+      mood: "clue",
       line: "你伸出雙手按上冰冷的石盤，隨著一聲清脆的機括輕響，盤面上的符文緩緩亮起。",
       subline:
         "移動周圍的符文石塊，將「雪花懷錶」送至最下方中央出口，即可開啟通往永冬祭壇的石門。",
@@ -125,10 +130,14 @@ export function CaveGateCutscene({
         <div className="border-t border-white/10 bg-[#121722] px-5 py-4 text-parchment sm:px-7 sm:py-5">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div key={step} className="animate-fade-in-story min-w-0 flex-1">
-              <span className="inline-block rounded-full border border-frost/35 bg-frost/15 px-3 py-0.5 text-[11px] font-bold tracking-wider text-[#bae6fd]">
+              <span
+                className={`inline-block rounded-full border px-3 py-0.5 text-[11px] font-bold tracking-wider ${DARK_MOOD_CLASSES[slide.mood].badge}`}
+              >
                 {slide.speaker}
               </span>
-              <p className="mt-1.5 font-serif-story text-sm font-semibold text-parchment sm:text-base md:text-lg">
+              <p
+                className={`mt-1.5 font-serif-story text-sm font-semibold sm:text-base md:text-lg ${DARK_MOOD_CLASSES[slide.mood].text}`}
+              >
                 {slide.line}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-parchment/75 sm:text-sm">

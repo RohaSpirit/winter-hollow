@@ -1,4 +1,5 @@
 import { SCENE_ASSETS } from "@/data/sceneData";
+import { inferScrollMood, PARCHMENT_MOOD_COLORS } from "@/lib/dialogueTheme";
 import type { FloatingSpeech } from "@/types";
 
 interface StoryScrollProps {
@@ -24,6 +25,9 @@ export function StoryScroll({
 }: StoryScrollProps) {
   const active = speech ?? DEFAULT_STORY;
   const animKey = speech ? speech.id : "default";
+  const mood =
+    speech?.mood ?? inferScrollMood(active.tone, active.title, active.text);
+  const moodStyle = PARCHMENT_MOOD_COLORS[mood];
 
   const badgeLabel =
     active.tone === "find"
@@ -33,15 +37,6 @@ export function StoryScroll({
         : active.tone === "dark"
           ? "低語"
           : "故事";
-
-  const badgeClass =
-    active.tone === "find"
-      ? "bg-pine/15 text-pine border-pine/30"
-      : active.tone === "hint"
-        ? "bg-toadstool/12 text-toadstool border-toadstool/30"
-        : active.tone === "dark"
-          ? "bg-[#9e2420]/15 text-[#9e2420] border-[#9e2420]/35"
-          : "bg-amber-warm/18 text-bark border-amber-warm/35";
 
   if (collapsed) {
     return (
@@ -84,7 +79,12 @@ export function StoryScroll({
         >
           <div className="flex items-center gap-2 pr-12">
             <span
-              className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-bold tracking-wider ${badgeClass}`}
+              style={{
+                color: moodStyle.text,
+                backgroundColor: moodStyle.badgeBg,
+                borderColor: moodStyle.badgeBorder,
+              }}
+              className="shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-bold tracking-wider"
             >
               {badgeLabel}
             </span>
@@ -98,15 +98,14 @@ export function StoryScroll({
 
           <div className="relative mt-1 sm:mt-1.5">
             <p
+              style={{ color: moodStyle.text }}
               className={`line-clamp-2 font-(--font-serif-story) text-xs leading-relaxed sm:text-sm lg:text-[15px] ${
-                active.tone === "dark"
-                  ? "blood-text font-bold tracking-wide"
-                  : "text-bark-soft"
+                mood === "danger" ? "font-bold tracking-wide" : "font-medium"
               }`}
             >
               {active.text}
             </p>
-            {active.tone === "dark" && (
+            {mood === "danger" && (
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-0 overflow-visible"
