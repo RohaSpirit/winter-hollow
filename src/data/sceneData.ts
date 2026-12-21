@@ -89,7 +89,7 @@ export const SCENE_ASSETS = {
   bossPhase1: "./assets/boss-elf-phase1.avif",
   bossPhase2: "./assets/boss-elf-phase2.avif",
   bossPhase3: "./assets/巨型蘑菇樹魔與奧術魔環.avif",
-  bossSkillPhase3: "./assets/蘑菇巨樹魔王施放能量動畫.avif",
+  bossSkillPhase3: "./assets/蘑菇巨樹魔王施放能量動畫.gif",
   bossFarewell: "./assets/boss-elf-farewell.avif",
   bossSigil: "./assets/boss-node-sigil.avif",
   bossSkillSlash: "./assets/boss-skill-slash.gif",
