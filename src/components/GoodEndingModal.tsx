@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { STORY_ENDING_MODAL_CLASS } from "@/lib/modalLayout";
 
 interface GoodEndingModalProps {
   loopCount: number;
@@ -194,7 +195,7 @@ export function GoodEndingModal({
 
       {/* Foreground Content */}
       <div
-        className={`relative z-20 flex w-full max-w-4xl flex-col items-center text-center text-parchment transition-all duration-1000 ${
+        className={`relative z-20 flex ${STORY_ENDING_MODAL_CLASS} flex-col items-center text-center text-parchment transition-all duration-1000 ${
           entered ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"
         }`}
       >
@@ -224,11 +225,11 @@ export function GoodEndingModal({
         </h2>
 
         <p className="mt-3 max-w-2xl font-(--font-serif-story) text-sm leading-relaxed text-parchment/95 drop-shadow sm:text-base">
-          懷錶上的積雪化作暖水滴落，馬許終於鬆開纏繞山洞與法陣的執念，露出了最初那抹溫柔的微笑。
-          他低聲向身旁那道早已透明的身影道別——那是被人類奪走性命、卻被他困在輪迴裡的弟弟「馬羅」。兄弟倆的身形化作漫天金色孢子與光點，在溫暖的春風中輕輕消散。
+          懷錶上的積雪化作暖水滴落，馬許終於鬆開困住眾人的執念，露出了最初那抹溫柔的微笑。
+          他提著暖黃提燈，選擇親自成為那些因自己而死的旅人亡魂的引路人，陪伴他們踏上前往地獄的路完成最後的贖罪；而他身旁早已透明的弟弟「馬羅」，也終於在微光中安息。
         </p>
         <p className="mt-2 max-w-2xl font-(--font-serif-story) text-sm leading-relaxed text-[#ffe6b3]/85 drop-shadow sm:text-base">
-          錯誤時刻啟動的輪迴至此終結，你轉身走出不再下雪的森林，身後那些停滯在雪地裡的過去旅人們與馬羅的靈魂，終於一同迎來安息。
+          錯誤時刻啟動的輪迴至此終結，馬許馬羅兄弟迎來最後的結局。你轉身走出不再下雪的森林，背負著兄弟倆最後的祝福，迎向下一個真正到來的春天。
         </p>
 
         <div className="mt-5 rounded-full border border-amber-glow/35 bg-[#24160b]/70 px-5 py-2 text-xs text-[#ffe5a3]/90 backdrop-blur-xs">

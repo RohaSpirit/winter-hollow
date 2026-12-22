@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CloseIcon, MapIcon } from "@/components/Icons";
 import { SCENE_ASSETS } from "@/data/sceneData";
+import { MAP_3_2_SHELL_CLASS } from "@/lib/modalLayout";
 import type { SceneId } from "@/types";
 
 interface WorldMapModalProps {
@@ -114,7 +115,7 @@ export function WorldMapModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-fade-in-story relative flex w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-amber-warm/45 bg-parchment shadow-[0_28px_80px_rgba(0,0,0,0.7)]"
+        className={`animate-fade-in-story relative flex ${MAP_3_2_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-amber-warm/45 bg-parchment shadow-[0_28px_80px_rgba(0,0,0,0.7)]`}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-bark/15 bg-[#efe3c8] px-5 py-3">

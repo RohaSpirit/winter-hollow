@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { SCENE_ASSETS } from "@/data/sceneData";
+import { STORY_ENDING_MODAL_CLASS } from "@/lib/modalLayout";
 import type { PlayerGender } from "@/types";
 
 interface MaroEndingModalProps {
@@ -33,7 +34,7 @@ export function MaroEndingModal({
       className="fixed inset-0 z-[72] flex items-center justify-center overflow-y-auto bg-[radial-gradient(circle_at_top,#fef3c7_0%,#93c5fd_36%,#1e293b_100%)] p-4 backdrop-blur-sm"
     >
       <div
-        className={`relative my-auto flex w-full max-w-3xl flex-col items-center rounded-3xl border border-amber-glow/55 bg-[#1b1510]/85 p-6 text-center text-parchment shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-md transition-all duration-1000 sm:p-8 ${
+        className={`relative my-auto flex ${STORY_ENDING_MODAL_CLASS} flex-col items-center rounded-3xl border border-amber-glow/55 bg-[#1b1510]/85 p-6 text-center text-parchment shadow-[0_24px_80px_rgba(0,0,0,0.65)] backdrop-blur-md transition-all duration-1000 sm:p-8 ${
           entered ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"
         }`}
       >
@@ -57,15 +58,14 @@ export function MaroEndingModal({
 
         <p className="mt-3 max-w-2xl font-(--font-serif-story) text-sm leading-relaxed text-parchment/95 sm:text-base">
           四道記憶鎖鏈化作金粉散去，馬許看著終於展露笑容的弟弟馬羅，再也無力維持懷錶法陣的運作。
-          他放下多年的執念輕輕抱住馬羅的靈魂，兩道身影在穿過洞窟裂縫的春風中並肩化為光點。
+          他放下多年的執念輕輕抱住馬羅，隨後提著暖黃提燈，親自成為所有受困旅人亡魂的引路人，陪伴他們前往地獄完成最後的贖罪；馬羅也在微笑與祝福中，迎來真正的安息。
         </p>
 
         <p className="mt-2 max-w-2xl font-(--font-serif-story) text-sm leading-relaxed text-[#ffe6b3]/85 sm:text-base">
-          積雪融化成清澈的溪水，野花重新沿著河岸綻放。
+          馬許馬羅兄弟迎來最後的結局，積雪融化成清澈的溪水，野花重新沿著河岸綻放。
           {playerGender === "boy"
-            ? "你收起不再需要的黃銅提燈，伸出手迎向從指間灑落的暖陽——"
-            : "你解下厚重的格紋圍巾，感受春風拂過臉龐，伸手迎向從指間灑落的暖陽——"}
-          「有些人，有些事，無論付出多少努力，都無法挽回。但你可以選擇不再於風雪中等待，不讓自己變成怪物，而是走向下一個四季。」
+            ? "你收起不再需要的黃銅提燈，伸出手迎向從指間灑落的暖陽。"
+            : "你解下厚重的格紋圍巾，感受春風拂過臉龐，伸手迎向從指間灑落的暖陽。"}
         </p>
 
         <div className="mt-5 rounded-full border border-amber-glow/35 bg-[#24160b]/75 px-5 py-2 text-xs text-[#ffe5a3]/90">

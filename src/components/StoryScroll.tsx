@@ -1,6 +1,27 @@
+import type { ReactNode } from "react";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { inferScrollMood, PARCHMENT_MOOD_COLORS } from "@/lib/dialogueTheme";
 import type { FloatingSpeech } from "@/types";
+
+const QUEST_ITEM_PATTERN =
+  /(特殊的魚|虹彩幻冬魚|冰晶雪花鑰匙|冰晶鑰匙|生鏽的小鏟子|生鏽的鏟子|黃金蚯蚓|永冬懷錶|因果懷錶|迎春雛菊)/g;
+
+function renderDialogueWithQuestHighlights(text: string): ReactNode {
+  const parts = text.split(QUEST_ITEM_PATTERN);
+  if (parts.length <= 1) return text;
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <span
+        key={`${part}-${idx}`}
+        className="font-bold text-[#0369a1] underline decoration-[#0369a1]/40 underline-offset-2"
+      >
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
 
 interface StoryScrollProps {
   speech: FloatingSpeech | null;
@@ -51,7 +72,14 @@ export function StoryScroll({
   }
 
   return (
-    <div className="pointer-events-auto relative w-full select-none">
+    <div
+      key={mood === "danger" || mood === "curse" ? `scroll-quake-${animKey}` : "scroll-steady"}
+      className={`pointer-events-auto relative w-full select-none ${
+        mood === "danger" || mood === "curse"
+          ? "animate-[dialogue-jolt_420ms_ease-out]"
+          : ""
+      }`}
+    >
       <div className="relative h-28 w-full sm:h-32 lg:h-36">
         <img
           src={SCENE_ASSETS.scrollBanner}
@@ -103,7 +131,7 @@ export function StoryScroll({
                 mood === "danger" ? "font-bold tracking-wide" : "font-medium"
               }`}
             >
-              {active.text}
+              {renderDialogueWithQuestHighlights(active.text)}
             </p>
             {mood === "danger" && (
               <div

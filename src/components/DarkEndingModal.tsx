@@ -1,5 +1,6 @@
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
+import { STORY_ENDING_MODAL_CLASS } from "@/lib/modalLayout";
 import type { PlayerGender } from "@/types";
 
 interface DarkEndingModalProps {
@@ -27,7 +28,9 @@ export function DarkEndingModal({
     >
       <SnowfallOverlay flakeCount={65} />
 
-      <div className="animate-fade-in-story relative z-10 my-auto flex w-full max-w-2xl flex-col items-center rounded-3xl border border-[#7dd3fc]/35 bg-[#0c111c]/90 p-6 text-center text-parchment shadow-[0_24px_80px_rgba(0,0,0,0.85)] sm:p-8">
+      <div
+        className={`animate-fade-in-story relative z-10 my-auto flex ${STORY_ENDING_MODAL_CLASS} flex-col items-center rounded-3xl border border-[#7dd3fc]/35 bg-[#0c111c]/90 p-6 text-center text-parchment shadow-[0_24px_80px_rgba(0,0,0,0.85)] sm:p-8`}
+      >
         <span className="inline-block rounded-full border border-[#7dd3fc]/45 bg-[#0c4a6e]/40 px-4 py-1 text-xs font-semibold tracking-widest text-[#bae6fd]">
           DARK ENDING · 繼承懷錶的永冬守望者
         </span>

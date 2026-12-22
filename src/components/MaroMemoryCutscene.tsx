@@ -3,6 +3,8 @@ import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
 import { DARK_MOOD_CLASSES, type DialogueMood } from "@/lib/dialogueTheme";
+import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
+import { useCutsceneKeys } from "@/lib/useCutsceneKeys";
 
 interface MaroMemoryCutsceneProps {
   onComplete: () => void;
@@ -81,10 +83,22 @@ export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
   const isLast = step >= MEMORY_SLIDES.length - 1;
 
   const handleNext = () => {
-    if (isLast) return;
+    if (isLast) {
+      audioEngine.playCompleteFanfare();
+      onComplete();
+      return;
+    }
     audioEngine.playWoodTap();
     setStep((prev) => prev + 1);
   };
+
+  const handlePrev = () => {
+    if (step <= 0) return;
+    audioEngine.playWoodTap();
+    setStep((prev) => Math.max(0, prev - 1));
+  };
+
+  useCutsceneKeys({ onNext: handleNext, onPrev: handlePrev });
 
   return (
     <div
@@ -93,7 +107,18 @@ export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
       aria-label="馬羅的記憶回溯"
       className="fixed inset-0 z-[70] flex items-center justify-center bg-[#060910]/95 p-3 backdrop-blur-sm sm:p-6"
     >
-      <div className="relative flex w-full max-w-[min(96vw,calc((100dvh-11rem)*16/9))] flex-col overflow-hidden rounded-3xl border border-frost/35 bg-[#0b1018] shadow-[0_28px_90px_rgba(0,0,0,0.85)]">
+      <div
+        key={
+          slide.mood === "danger" || slide.mood === "curse"
+            ? `maro-memory-quake-${step}`
+            : "maro-memory-dialog"
+        }
+        className={`relative flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-frost/35 bg-[#0b1018] shadow-[0_28px_90px_rgba(0,0,0,0.85)] ${
+          slide.mood === "danger" || slide.mood === "curse"
+            ? "animate-[dialogue-jolt_460ms_ease-out_2]"
+            : ""
+        }`}
+      >
         {/* Image Frame */}
         <div
           onClick={handleNext}
@@ -134,26 +159,37 @@ export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
               </p>
             </div>
 
-            {!isLast ? (
-              <button
-                type="button"
-                onClick={handleNext}
-                className="shrink-0 cursor-pointer rounded-xl border border-amber-glow/40 bg-amber-warm/25 px-5 py-2.5 text-sm font-bold text-amber-glow transition hover:bg-amber-warm/40"
-              >
-                繼續回憶 ›
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  audioEngine.playCompleteFanfare();
-                  onComplete();
-                }}
-                className="shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffdf94] px-5 py-2.5 text-xs font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-sm"
-              >
-                喚醒馬羅幽靈 →
-              </button>
-            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {step > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
+                >
+                  ‹ 上一句
+                </button>
+              )}
+              {!isLast ? (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="cursor-pointer rounded-xl border border-amber-glow/40 bg-amber-warm/25 px-5 py-2.5 text-sm font-bold text-amber-glow transition hover:bg-amber-warm/40"
+                >
+                  繼續回憶 (Space) ›
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioEngine.playCompleteFanfare();
+                    onComplete();
+                  }}
+                  className="cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffdf94] px-5 py-2.5 text-xs font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-sm"
+                >
+                  喚醒馬羅幽靈 →
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

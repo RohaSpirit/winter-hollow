@@ -13,10 +13,12 @@ import { ChaseMinigame } from "@/components/ChaseMinigame";
 import { CorpsesEndingModal } from "@/components/CorpsesEndingModal";
 import { DarkEndingModal } from "@/components/DarkEndingModal";
 import { DoorStruggleOverlay } from "@/components/DoorStruggleOverlay";
+import { FinalQuoteInterludeModal } from "@/components/FinalQuoteInterludeModal";
 import { GoodEndingModal } from "@/components/GoodEndingModal";
 import { MaroBattleModal } from "@/components/MaroBattleModal";
 import { MaroEndingModal } from "@/components/MaroEndingModal";
 import { MaroMemoryCutscene } from "@/components/MaroMemoryCutscene";
+import { MashEndCutscene } from "@/components/MashEndCutscene";
 import { SewnBookModal } from "@/components/SewnBookModal";
 import { TitleScreen } from "@/components/TitleScreen";
 import { UnreachedGuardianModal } from "@/components/UnreachedGuardianModal";
@@ -210,7 +212,9 @@ export function App() {
   const [caveKlotskiSolved, setCaveKlotskiSolved] = useState(false);
   const [showMaroBattle, setShowMaroBattle] = useState(false);
   const [showMaroMemory, setShowMaroMemory] = useState(false);
+  const [showMashEndCutscene, setShowMashEndCutscene] = useState(false);
   const [showPostBossChoice, setShowPostBossChoice] = useState(false);
+  const [showFinalQuoteInterlude, setShowFinalQuoteInterlude] = useState(false);
   const [showGoodEnding, setShowGoodEnding] = useState(false);
   const [showMaroEnding, setShowMaroEnding] = useState(false);
   const [showDarkEnding, setShowDarkEnding] = useState(false);
@@ -222,6 +226,7 @@ export function App() {
   const [canyonWoodClicks, setCanyonWoodClicks] = useState(0);
   const [fishingMode, setFishingMode] = useState(false);
   const [hasGraveHint, setHasGraveHint] = useState(false);
+  const [maroFedFish, setMaroFedFish] = useState(false);
   const [hasSnowKey, setHasSnowKey] = useState(false);
   const [graveInspectCount, setGraveInspectCount] = useState(0);
   const [graveSoulRevealed, setGraveSoulRevealed] = useState(false);
@@ -1116,17 +1121,29 @@ export function App() {
           : "左側通往雪人峽谷的路被倒木擋住了，試著連續點擊倒木兩下將它破開，或先前往「冬湖」與「無名者之墓」。";
       } else if (activeScene === "lake") {
         title = "冬湖・提示";
-        text = hasSnowKey
-          ? "你已經釣到「冰晶雪花鑰匙」了！可以回到三岔路口前往「無名者之墓」。"
-          : "點擊湖邊的釣竿開始釣魚，試著從結冰的湖水中釣出特別的「冰晶雪花鑰匙」。";
+        if (hasSnowKey) {
+          text = "你已經釣到「冰晶雪花鑰匙」了！可以回到三岔路口前往「無名者之墓」。";
+        } else if (maroFedFish) {
+          text = "點擊湖邊的釣竿開始釣魚，試著從結冰的湖水中釣出特別的「冰晶雪花鑰匙」。";
+        } else if (caughtFishingIds.has("special-rainbow-fish")) {
+          text = "你已經釣到那條「特殊的魚」了！快回到「無名者之墓」餵給餓壞的無名小幽靈吧。";
+        } else {
+          text = "點擊湖邊的釣竿開始釣魚，試著釣出無名小幽靈想吃的「特殊的魚」。";
+        }
       } else if (activeScene === "grave") {
         title = "無名者之墓・提示";
         if (maroAwakened) {
           text = "馬羅已經喚醒！點擊他發光的靈魂，即可進入「馬羅線三階段靈魂共鳴試煉」。";
         } else if (graveSoulRevealed) {
-          text = hasSnowKey
-            ? "你身上帶著「冰晶雪花鑰匙」，快點擊無名小幽靈喚醒他的記憶吧！"
-            : "點擊現身的無名小幽靈對話，他遺失的名字似乎與「冬湖」的某把鑰匙有關。";
+          if (maroFedFish) {
+            text = hasSnowKey
+              ? "你身上帶著「冰晶雪花鑰匙」，快點擊無名小幽靈喚醒他的記憶吧！"
+              : "去「冬湖」釣回那把「冰晶雪花鑰匙」，交給無名小幽靈吧。";
+          } else {
+            text = caughtFishingIds.has("special-rainbow-fish")
+              ? "你身上帶著那條「特殊的魚」，快點擊無名小幽靈餵給他吃吧！"
+              : "點擊現身的無名小幽靈對話，他似乎餓壞了，想吃「冬湖」深處的一種「特殊的魚」。";
+          }
         } else {
           text = "墓碑前目前空無一人……試著點擊「無名者的墓碑」或墓前的花束與雪地調查兩次，看看會發生什麼事。";
         }
@@ -1310,7 +1327,9 @@ export function App() {
       setCaveKlotskiSolved(false);
       setShowMaroBattle(false);
       setShowMaroMemory(false);
+      setShowMashEndCutscene(false);
       setShowPostBossChoice(false);
+      setShowFinalQuoteInterlude(false);
       setShowGoodEnding(false);
       setShowMaroEnding(false);
       setShowDarkEnding(false);
@@ -1320,6 +1339,7 @@ export function App() {
       setCanyonWoodClicks(0);
       setFishingMode(false);
       setHasGraveHint(false);
+      setMaroFedFish(false);
       setHasSnowKey(false);
       setGraveInspectCount(0);
       setGraveSoulRevealed(false);
@@ -1772,6 +1792,35 @@ export function App() {
                   setShowMaroBattle(true);
                   return;
                 }
+                if (!maroFedFish) {
+                  if (caughtFishingIds.has("special-rainbow-fish")) {
+                    setMaroFedFish(true);
+                    setHasGraveHint(true);
+                    audioEngine.playFindChime(3);
+                    triggerBurst(50, 55, "heart");
+                    showScrollSpeech({
+                      x: 50,
+                      y: 55,
+                      title: "無名靈魂",
+                      text: "你將那條「特殊的魚」遞給無名靈魂，他的靈光變得溫暖了許多——「……謝謝你，好好吃……我稍微想起了一點事！還有一把很重要的「冰晶雪花鑰匙」掉在了『冬湖』的冰面底下……你能再幫我釣回來嗎？」",
+                      tone: "egg",
+                      mood: "warm",
+                    });
+                    return;
+                  }
+                  setHasGraveHint(true);
+                  audioEngine.playEggSound("lullaby");
+                  triggerBurst(50, 55, "egg");
+                  showScrollSpeech({
+                    x: 50,
+                    y: 55,
+                    title: "無名靈魂",
+                    text: "「……好餓……好冷……我連自己的名字都記不起來了……好想吃在『冬湖』深處才釣得到的一種「特殊的魚」……」",
+                    tone: "egg",
+                    mood: "sorrow",
+                  });
+                  return;
+                }
                 if (hasSnowKey) {
                   setMaroAwakened(true);
                   audioEngine.playFindChime(4);
@@ -1780,8 +1829,9 @@ export function App() {
                     x: 50,
                     y: 55,
                     title: "馬羅的覺醒",
-                    text: "冰晶雪花鑰匙化作微光融入無名靈魂體內——「……我想起來了！我是『馬羅』……哥哥為了救我，把大家困在了冬天裡……」現在你可以再次點擊馬羅進行共鳴，挑戰彩蛋 Boss 戰！",
+                    text: "「冰晶雪花鑰匙」化作微光融入無名靈魂體內——「……我想起來了！我是『馬羅』……哥哥為了救我，把大家困在了冬天裡……」現在你可以再次點擊馬羅進行共鳴，挑戰彩蛋 Boss 戰！",
                     tone: "egg",
+                    mood: "hope",
                   });
                   return;
                 }
@@ -1792,8 +1842,9 @@ export function App() {
                   x: 50,
                   y: 55,
                   title: "無名靈魂",
-                  text: "「……好冷……我連自己的名字都記不起來了……我只記得，有一把很重要的『冰晶鑰匙』掉在了『冬湖』的冰面底下……你能幫我釣回來嗎？」",
+                  text: "「……吃飽後想起來一些片段了……還有一把很重要的「冰晶雪花鑰匙」掉在了『冬湖』的冰面底下……你能幫我釣回來嗎？」",
                   tone: "egg",
+                  mood: "sorrow",
                 });
               }}
               onTriggerDynamicEgg={handleTriggerDynamicEgg}
@@ -2189,7 +2240,7 @@ export function App() {
           onVictory={() => {
             setShowBossBattle(false);
             setCaveShattered(true);
-            setShowPostBossChoice(true);
+            setShowMashEndCutscene(true);
           }}
           onDefeat={(reasonText) => {
             setShowBossBattle(false);
@@ -2234,6 +2285,17 @@ export function App() {
               tone: "egg",
               mood: "hope",
             });
+          }}
+        />
+      )}
+
+      {/* Post-Boss 9-Slide Farewell & Barrier Escape Cutscene */}
+      {showMashEndCutscene && (
+        <MashEndCutscene
+          playerGender={playerGender}
+          onComplete={() => {
+            setShowMashEndCutscene(false);
+            setShowPostBossChoice(true);
           }}
         />
       )}
@@ -2288,11 +2350,7 @@ export function App() {
                   onClick={() => {
                     audioEngine.playCompleteFanfare();
                     setShowPostBossChoice(false);
-                    if (loopMemory.clearedMaroBoss) {
-                      setShowMaroEnding(true);
-                    } else {
-                      setShowGoodEnding(true);
-                    }
+                    setShowFinalQuoteInterlude(true);
                   }}
                   className="cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffe19c] px-5 py-2.5 text-xs font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:brightness-105 sm:text-sm"
                 >
@@ -2302,6 +2360,21 @@ export function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Full-Black Epilogue Quote Interlude with Fireflies before Final Ending */}
+      {showFinalQuoteInterlude && (
+        <FinalQuoteInterludeModal
+          onContinue={() => {
+            audioEngine.playWoodTap();
+            setShowFinalQuoteInterlude(false);
+            if (loopMemory.clearedMaroBoss) {
+              setShowMaroEnding(true);
+            } else {
+              setShowGoodEnding(true);
+            }
+          }}
+        />
       )}
 
       {/* Good Ending: Smiling Farewell & Winter Ends */}

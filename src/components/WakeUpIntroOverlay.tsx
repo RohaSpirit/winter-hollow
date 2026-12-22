@@ -2,6 +2,8 @@ import { useState } from "react";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
+import { useCutsceneKeys } from "@/lib/useCutsceneKeys";
 import type { PlayerGender } from "@/types";
 
 interface WakeUpIntroOverlayProps {
@@ -134,6 +136,14 @@ export function WakeUpIntroOverlay({
     setStepIndex(nextStep);
   };
 
+  const handlePrev = () => {
+    if (stepIndex <= 0) return;
+    audioEngine.playWoodTap();
+    setStepIndex((prev) => Math.max(0, prev - 1));
+  };
+
+  useCutsceneKeys({ onNext: handleAdvance, onPrev: handlePrev });
+
   return (
     <div
       onClick={handleAdvance}
@@ -152,7 +162,9 @@ export function WakeUpIntroOverlay({
       </button>
 
       {/* Cutscene Frame */}
-      <div className="relative flex w-full max-w-[min(96vw,calc((100dvh-11.5rem)*16/9))] flex-col overflow-hidden rounded-3xl border border-parchment/15 bg-black shadow-[0_24px_80px_rgba(0,0,0,0.85)]">
+      <div
+        className={`relative flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-parchment/15 bg-black shadow-[0_24px_80px_rgba(0,0,0,0.85)]`}
+      >
         <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-[#0b0e12]">
           {current.image ? (
             <img
@@ -196,9 +208,11 @@ export function WakeUpIntroOverlay({
                 {current.speaker ? (
                   <span
                     className={`inline-block rounded-full px-3 py-0.5 text-xs font-bold tracking-wider ring-1 ${
-                      current.warmGlow
-                        ? "bg-amber-warm/25 text-amber-glow ring-amber-glow/40"
-                        : "bg-frost/20 text-[#b7d3e3] ring-frost/35"
+                      current.speaker === "馬許"
+                        ? "bg-[#7f1d1d]/75 text-[#fca5a5] ring-[#f87171]/55"
+                        : current.warmGlow
+                          ? "bg-amber-warm/25 text-amber-glow ring-amber-glow/40"
+                          : "bg-frost/20 text-[#b7d3e3] ring-frost/35"
                     }`}
                   >
                     {current.speaker}
@@ -210,7 +224,11 @@ export function WakeUpIntroOverlay({
                 )}
               </div>
 
-              <p className="font-serif-story text-sm leading-relaxed font-semibold text-parchment sm:text-base md:text-lg">
+              <p
+                className={`font-serif-story text-sm leading-relaxed font-semibold sm:text-base md:text-lg ${
+                  current.speaker === "馬許" ? "text-[#fecaca]" : "text-parchment"
+                }`}
+              >
                 {current.line}
               </p>
               <p className="mt-1 text-xs leading-relaxed text-parchment/75 sm:text-sm">
@@ -233,9 +251,23 @@ export function WakeUpIntroOverlay({
                   />
                 ))}
               </div>
-              <span className="rounded-lg border border-amber-glow/35 bg-amber-warm/20 px-3 py-1.5 text-xs font-bold text-amber-glow">
-                {isLast ? "進入冬日樹洞 →" : "繼續 ›"}
-              </span>
+              <div className="flex items-center gap-2">
+                {stepIndex > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlePrev();
+                    }}
+                    className="cursor-pointer rounded-lg border border-parchment/25 bg-white/8 px-3 py-1.5 text-xs font-semibold text-parchment/85 transition hover:bg-white/15"
+                  >
+                    ‹ 上一句
+                  </button>
+                )}
+                <span className="rounded-lg border border-amber-glow/35 bg-amber-warm/20 px-3 py-1.5 text-xs font-bold text-amber-glow">
+                  {isLast ? "進入冬日樹洞 →" : "繼續 (Space) ›"}
+                </span>
+              </div>
             </div>
           </div>
         </div>

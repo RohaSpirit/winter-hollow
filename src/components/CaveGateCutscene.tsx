@@ -3,6 +3,8 @@ import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
 import { DARK_MOOD_CLASSES, type DialogueMood } from "@/lib/dialogueTheme";
+import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
+import { useCutsceneKeys } from "@/lib/useCutsceneKeys";
 import type { PlayerGender } from "@/types";
 
 interface CaveGateCutsceneProps {
@@ -73,6 +75,14 @@ export function CaveGateCutscene({
     setStep((prev) => prev + 1);
   };
 
+  const handlePrev = () => {
+    if (step <= 0) return;
+    audioEngine.playWoodTap();
+    setStep((prev) => Math.max(0, prev - 1));
+  };
+
+  useCutsceneKeys({ onNext: handleNext, onPrev: handlePrev });
+
   return (
     <div
       role="dialog"
@@ -80,7 +90,18 @@ export function CaveGateCutscene({
       aria-label="洞口石門劇情演出"
       className="fixed inset-0 z-[66] flex items-center justify-center bg-[#060910]/94 p-3 backdrop-blur-sm sm:p-6"
     >
-      <div className="relative flex w-full max-w-[min(96vw,calc((100dvh-11rem)*16/9))] flex-col overflow-hidden rounded-3xl border border-frost/35 bg-[#0b1018] shadow-[0_28px_90px_rgba(0,0,0,0.85)]">
+      <div
+        key={
+          slide.mood === "curse" || slide.mood === "danger"
+            ? `cave-gate-quake-${step}`
+            : "cave-gate-dialog"
+        }
+        className={`relative flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-frost/35 bg-[#0b1018] shadow-[0_28px_90px_rgba(0,0,0,0.85)] ${
+          slide.mood === "curse" || slide.mood === "danger"
+            ? "animate-[dialogue-jolt_460ms_ease-out_2]"
+            : ""
+        }`}
+      >
         {/* Top bar */}
         <div className="flex items-center justify-between border-b border-white/10 bg-[#131924] px-5 py-2.5 text-parchment">
           <span className="font-serif-story text-xs font-bold tracking-wider text-[#bae6fd] sm:text-sm">
@@ -145,13 +166,24 @@ export function CaveGateCutscene({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={handleNext}
-              className="shrink-0 cursor-pointer rounded-xl border border-amber-glow/45 bg-amber-warm px-5 py-2.5 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
-            >
-              {isLast ? "解開石門封印 →" : "繼續 ›"}
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              {step > 0 && (
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
+                >
+                  ‹ 上一句
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleNext}
+                className="cursor-pointer rounded-xl border border-amber-glow/45 bg-amber-warm px-5 py-2.5 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
+              >
+                {isLast ? "解開石門封印 →" : "繼續 (Space) ›"}
+              </button>
+            </div>
           </div>
         </div>
       </div>

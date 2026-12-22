@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { CloseIcon, ResetIcon, SearchHintIcon } from "@/components/Icons";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
 
 interface CaveKlotskiModalProps {
   onSolved: () => void;
@@ -346,8 +347,10 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
         aria-label="洞口石門開啟"
         className="fixed inset-0 z-[66] flex items-center justify-center bg-black/88 p-4 backdrop-blur-sm"
       >
-        <div className="animate-fade-in-story flex w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-amber-glow/45 bg-[#12161f] shadow-[0_28px_90px_rgba(0,0,0,0.85)]">
-          <div className="relative aspect-[4/3] max-h-[72vh] w-full overflow-hidden">
+        <div
+          className={`animate-fade-in-story flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-amber-glow/45 bg-[#12161f] shadow-[0_28px_90px_rgba(0,0,0,0.85)]`}
+        >
+          <div className="relative aspect-[16/9] w-full overflow-hidden">
             <img
               src={SCENE_ASSETS.klotskiGateOpen}
               alt="開啟的永冬祭壇洞口"
@@ -392,7 +395,9 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
         className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20 blur-sm"
       />
 
-      <div className="relative z-10 flex w-full max-w-[min(68rem,96vw)] flex-col overflow-hidden rounded-3xl border border-amber-warm/40 bg-[#151820]/95 shadow-[0_28px_90px_rgba(0,0,0,0.85)]">
+      <div
+        className={`relative z-10 flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-amber-warm/40 bg-[#151820]/95 shadow-[0_28px_90px_rgba(0,0,0,0.85)]`}
+      >
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#1c212c] px-5 py-3 text-parchment">
           <div>

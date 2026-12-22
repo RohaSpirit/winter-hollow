@@ -44,7 +44,7 @@ export function TitleScreen({
       </button>
 
       {/* Storybook Notebook Stage */}
-      <div className="relative z-10 w-full max-w-5xl overflow-hidden rounded-3xl border border-amber-glow/25 bg-bark shadow-[0_28px_70px_rgba(0,0,0,0.65)]">
+      <div className="relative z-10 w-full max-w-[min(96vw,calc((100dvh-6rem)*4/3))] overflow-hidden rounded-3xl border border-amber-glow/25 bg-bark shadow-[0_28px_70px_rgba(0,0,0,0.65)]">
         <div className="relative aspect-[4/3] w-full">
           <img
             src={SCENE_ASSETS.openingNotebook}

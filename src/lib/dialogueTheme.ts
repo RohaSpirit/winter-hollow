@@ -114,6 +114,10 @@ export function inferScrollMood(
     return "whisper";
   }
 
+  // Character signature colors: Maro = blue (sorrow), Mash = red (danger)
+  if (/馬羅|無名靈魂/.test(title)) return "sorrow";
+  if (/馬許/.test(title)) return "danger";
+
   // tone === "egg"
   if (/熱可可|暖|棉花糖|圍巾|點亮|太陽|壁爐|烤/.test(combined)) return "warm";
   if (/春|花|雛菊|黎明|希望|生機/.test(combined)) return "hope";

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AreaRevealOverlay, type RevealData } from "@/components/AreaRevealOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { BATTLE_4_3_SHELL_CLASS } from "@/lib/modalLayout";
 
 interface MaroBattleModalProps {
   loopCount: number;
@@ -851,7 +852,9 @@ export function MaroBattleModal({
       aria-label="馬羅線：靈魂共鳴與守護試煉"
       className="fixed inset-0 z-[68] flex items-center justify-center bg-[#060912]/95 p-2 backdrop-blur-sm sm:p-4"
     >
-      <div className="relative flex w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[#7dd3fc]/45 bg-[#0b1322] shadow-[0_0_80px_rgba(0,0,0,0.9)]">
+      <div
+        className={`relative flex ${BATTLE_4_3_SHELL_CLASS} flex-col overflow-hidden rounded-2xl border border-[#7dd3fc]/45 bg-[#0b1322] shadow-[0_0_80px_rgba(0,0,0,0.9)]`}
+      >
         {maroReveal && (
           <AreaRevealOverlay
             reveal={maroReveal}
@@ -876,7 +879,7 @@ export function MaroBattleModal({
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-[#fde047]">
+              <span className="inline-block min-w-[6.75rem] text-right font-mono text-xs font-semibold tabular-nums text-[#fde047]">
                 共鳴進度 ({progressPct}%)
               </span>
               <div className="h-3 w-32 overflow-hidden rounded-full border border-white/15 bg-[#0c1a2e] sm:w-44">
@@ -894,7 +897,7 @@ export function MaroBattleModal({
 
         {/* Stage 1: Memory Match Board OR Stage 2 & 3: 2D Resonance Canvas */}
         <div
-          className={`relative aspect-[4/3] max-h-[78vh] w-full select-none overflow-hidden ${
+          className={`relative aspect-[4/3] w-full select-none overflow-hidden ${
             stage === 1 || defeatedReason ? "cursor-default" : "cursor-none"
           }`}
         >

@@ -1,4 +1,5 @@
 import { SCENE_ASSETS } from "@/data/sceneData";
+import { STORY_ENDING_MODAL_CLASS } from "@/lib/modalLayout";
 
 interface SewnBookModalProps {
   onClose: () => void;
@@ -12,7 +13,9 @@ export function SewnBookModal({ onClose }: SewnBookModalProps) {
       aria-labelledby="sewn-book-title"
       className="fixed inset-0 z-[62] flex items-center justify-center bg-[#120b07]/80 p-4 backdrop-blur-xs"
     >
-      <div className="relative w-full max-w-xl rounded-2xl border-2 border-[#7a583b] bg-[#f3e6cb] p-5 text-bark shadow-[0_20px_60px_rgba(0,0,0,0.65)] sm:p-7">
+      <div
+        className={`relative ${STORY_ENDING_MODAL_CLASS} rounded-2xl border-2 border-[#7a583b] bg-[#f3e6cb] p-5 text-bark shadow-[0_20px_60px_rgba(0,0,0,0.65)] sm:p-7`}
+      >
         <div className="mb-3 flex items-center justify-between border-b border-dashed border-bark/25 pb-2">
           <span className="text-xs font-semibold tracking-widest text-toadstool">
             冬夜故事書 · 被縫住的末頁

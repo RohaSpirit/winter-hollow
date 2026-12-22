@@ -283,99 +283,104 @@ export function AtmosphereCanvas({
       const h = canvas.height;
       const dpr = w / Math.max(1, canvas.getBoundingClientRect().width || w);
       const atm = atmosphereRef.current;
+      const isHollow = activeSceneRef.current === "hollow";
+      const isCave = activeSceneRef.current === "cave";
 
       ctx.clearRect(0, 0, w, h);
 
-      // 1. Time-of-day tint & cozy dusk/deep-night tint when lights are dimmed
-      if (atm.timeOfDay === "dawn") {
+      // 1. Time-of-day tint & cozy dusk/deep-night tint when lights are dimmed (hollow interior only)
+      if (!isCave && atm.timeOfDay === "dawn") {
         ctx.fillStyle = "rgba(255, 224, 178, 0.11)";
         ctx.fillRect(0, 0, w, h);
-      } else if (atm.timeOfDay === "dusk") {
+      } else if (!isCave && atm.timeOfDay === "dusk") {
         ctx.fillStyle = "rgba(244, 152, 92, 0.14)";
         ctx.fillRect(0, 0, w, h);
       }
 
-      const allLightsOff =
-        !atm.hangingLanternOn && !atm.bedsideLanternOn && !atm.candleLit;
-      const litCount =
-        (atm.hangingLanternOn ? 1 : 0) +
-        (atm.bedsideLanternOn ? 1 : 0) +
-        (atm.candleLit ? 0.5 : 0);
+      const ptr = pointerRef.current;
 
-      // Slow breathing red/green horror glow during blood-red dialogue
-      let horrorLightMult = 1;
-      let horrorDarkBoost = 0;
-      let horrorGreenMix = 0; // 0 = crimson red, 1 = eerie green
-      if (horrorFlickerRef.current) {
-        const breath =
-          Math.sin(time * 1.65) * 0.72 + Math.sin(time * 0.78 + 0.6) * 0.28;
-        const normalized = Math.max(0, Math.min(1, (breath + 1) * 0.5));
-        horrorLightMult = 0.48 + normalized * 0.62;
-        horrorDarkBoost = (1 - normalized * 0.75) * 0.34;
-        horrorGreenMix = (Math.sin(time * 1.15) + 1) * 0.5;
-      }
+      if (isHollow) {
+        const allLightsOff =
+          !atm.hangingLanternOn && !atm.bedsideLanternOn && !atm.candleLit;
+        const litCount =
+          (atm.hangingLanternOn ? 1 : 0) +
+          (atm.bedsideLanternOn ? 1 : 0) +
+          (atm.candleLit ? 0.5 : 0);
 
-      const duskAlpha = Math.min(
-        0.72,
-        (allLightsOff ? 0.54 : Math.max(0, (2.5 - litCount) * 0.14)) +
-          horrorDarkBoost,
-      );
-      if (duskAlpha > 0.01) {
+        // Slow breathing red/green horror glow during blood-red dialogue
+        let horrorLightMult = 1;
+        let horrorDarkBoost = 0;
+        let horrorGreenMix = 0; // 0 = crimson red, 1 = eerie green
         if (horrorFlickerRef.current) {
-          // Soft radial vignette centered on the tree hollow interior so edges & snow stay natural
-          const hx = w * 0.63;
-          const hy = h * 0.52;
-          const hr = w * 0.52;
-          const darkGrad = ctx.createRadialGradient(hx, hy, w * 0.08, hx, hy, hr);
-          darkGrad.addColorStop(0, `rgba(26, 12, 16, ${(duskAlpha * 0.92).toFixed(3)})`);
-          darkGrad.addColorStop(0.62, `rgba(22, 10, 14, ${(duskAlpha * 0.65).toFixed(3)})`);
-          darkGrad.addColorStop(1, "rgba(18, 8, 12, 0)");
-          ctx.fillStyle = darkGrad;
-          ctx.fillRect(0, 0, w, h);
-        } else {
-          ctx.fillStyle = allLightsOff
-            ? `rgba(18, 22, 48, ${duskAlpha.toFixed(3)})`
-            : `rgba(22, 26, 48, ${duskAlpha.toFixed(3)})`;
+          const breath =
+            Math.sin(time * 1.65) * 0.72 + Math.sin(time * 0.78 + 0.6) * 0.28;
+          const normalized = Math.max(0, Math.min(1, (breath + 1) * 0.5));
+          horrorLightMult = 0.48 + normalized * 0.62;
+          horrorDarkBoost = (1 - normalized * 0.75) * 0.34;
+          horrorGreenMix = (Math.sin(time * 1.15) + 1) * 0.5;
+        }
+
+        const duskAlpha = Math.min(
+          0.72,
+          (allLightsOff ? 0.54 : Math.max(0, (2.5 - litCount) * 0.14)) +
+            horrorDarkBoost,
+        );
+        if (duskAlpha > 0.01) {
+          if (horrorFlickerRef.current) {
+            // Soft radial vignette centered on the tree hollow interior so edges & snow stay natural
+            const hx = w * 0.63;
+            const hy = h * 0.52;
+            const hr = w * 0.52;
+            const darkGrad = ctx.createRadialGradient(hx, hy, w * 0.08, hx, hy, hr);
+            darkGrad.addColorStop(0, `rgba(26, 12, 16, ${(duskAlpha * 0.92).toFixed(3)})`);
+            darkGrad.addColorStop(0.62, `rgba(22, 10, 14, ${(duskAlpha * 0.65).toFixed(3)})`);
+            darkGrad.addColorStop(1, "rgba(18, 8, 12, 0)");
+            ctx.fillStyle = darkGrad;
+            ctx.fillRect(0, 0, w, h);
+          } else {
+            ctx.fillStyle = allLightsOff
+              ? `rgba(18, 22, 48, ${duskAlpha.toFixed(3)})`
+              : `rgba(22, 26, 48, ${duskAlpha.toFixed(3)})`;
+            ctx.fillRect(0, 0, w, h);
+          }
+        }
+
+        // Soft radial red / green alternating glow inside the hollow
+        if (horrorFlickerRef.current && horrorLightMult > 0.45) {
+          const hx = w * 0.64;
+          const hy = h * 0.5;
+          const hr = w * 0.44;
+          const rVal = Math.round(195 * (1 - horrorGreenMix) + 46 * horrorGreenMix);
+          const gVal = Math.round(36 * (1 - horrorGreenMix) + 168 * horrorGreenMix);
+          const bVal = Math.round(36 * (1 - horrorGreenMix) + 92 * horrorGreenMix);
+          const wash = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
+          wash.addColorStop(0, `rgba(${rVal}, ${gVal}, ${bVal}, ${(0.17 * horrorLightMult).toFixed(3)})`);
+          wash.addColorStop(0.6, `rgba(${rVal}, ${gVal}, ${bVal}, ${(0.08 * horrorLightMult).toFixed(3)})`);
+          wash.addColorStop(1, `rgba(${rVal}, ${gVal}, ${bVal}, 0)`);
+          ctx.fillStyle = wash;
           ctx.fillRect(0, 0, w, h);
         }
-      }
 
-      // Soft radial red / green alternating glow inside the hollow
-      if (horrorFlickerRef.current && horrorLightMult > 0.45) {
-        const hx = w * 0.64;
-        const hy = h * 0.5;
-        const hr = w * 0.44;
-        const rVal = Math.round(195 * (1 - horrorGreenMix) + 46 * horrorGreenMix);
-        const gVal = Math.round(36 * (1 - horrorGreenMix) + 168 * horrorGreenMix);
-        const bVal = Math.round(36 * (1 - horrorGreenMix) + 92 * horrorGreenMix);
-        const wash = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
-        wash.addColorStop(0, `rgba(${rVal}, ${gVal}, ${bVal}, ${(0.17 * horrorLightMult).toFixed(3)})`);
-        wash.addColorStop(0.6, `rgba(${rVal}, ${gVal}, ${bVal}, ${(0.08 * horrorLightMult).toFixed(3)})`);
-        wash.addColorStop(1, `rgba(${rVal}, ${gVal}, ${bVal}, 0)`);
-        ctx.fillStyle = wash;
-        ctx.fillRect(0, 0, w, h);
-      }
+        // Moonbeam & firefly glow through the round door window in deep-night mode
+        if (allLightsOff) {
+          ctx.save();
+          ctx.globalCompositeOperation = "screen";
+          const mx = (ATMOSPHERE_ANCHORS.doorWindow.x / 100) * w;
+          const my = (ATMOSPHERE_ANCHORS.doorWindow.y / 100) * h;
+          const moonGrad = ctx.createRadialGradient(mx, my, 0, mx, my, w * 0.28);
+          moonGrad.addColorStop(0, "rgba(180, 212, 255, 0.32)");
+          moonGrad.addColorStop(0.5, "rgba(130, 168, 235, 0.12)");
+          moonGrad.addColorStop(1, "rgba(90, 120, 200, 0)");
+          ctx.fillStyle = moonGrad;
+          ctx.beginPath();
+          ctx.arc(mx, my, w * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
 
-      // Moonbeam & firefly glow through the round door window in deep-night mode
-      if (allLightsOff) {
+        // 2. Warm flickering lantern & candle halos
         ctx.save();
         ctx.globalCompositeOperation = "screen";
-        const mx = (ATMOSPHERE_ANCHORS.doorWindow.x / 100) * w;
-        const my = (ATMOSPHERE_ANCHORS.doorWindow.y / 100) * h;
-        const moonGrad = ctx.createRadialGradient(mx, my, 0, mx, my, w * 0.28);
-        moonGrad.addColorStop(0, "rgba(180, 212, 255, 0.32)");
-        moonGrad.addColorStop(0.5, "rgba(130, 168, 235, 0.12)");
-        moonGrad.addColorStop(1, "rgba(90, 120, 200, 0)");
-        ctx.fillStyle = moonGrad;
-        ctx.beginPath();
-        ctx.arc(mx, my, w * 0.28, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // 2. Warm flickering lantern & candle halos
-      ctx.save();
-      ctx.globalCompositeOperation = "screen";
 
       if (atm.hangingLanternOn) {
         const flicker =
@@ -517,70 +522,72 @@ export function AtmosphereCanvas({
       }
       ctx.restore();
 
-      // 3. Hot cocoa steam wisps (with gentle pointer breeze interaction)
-      const ptr = pointerRef.current;
-      ctx.save();
-      const steamX = (ATMOSPHERE_ANCHORS.cocoaSteam.x / 100) * w;
-      const steamY = (ATMOSPHERE_ANCHORS.cocoaSteam.y / 100) * h;
-      for (const s of steam) {
-        s.progress = (s.progress + s.speed) % 1;
-        const p = s.progress;
-        const alpha = Math.sin(p * Math.PI) * 0.34;
-        const basePctX =
-          ATMOSPHERE_ANCHORS.cocoaSteam.x +
-          s.offsetX +
-          Math.sin(p * 6 + s.phase) * s.amp;
-        const basePctY = ATMOSPHERE_ANCHORS.cocoaSteam.y - p * 7.5;
+      // 3. Hot cocoa steam wisps & 4. Sleeping mouse Zzz (tree hollow scene only)
+      if (isHollow) {
+        ctx.save();
+        const steamX = (ATMOSPHERE_ANCHORS.cocoaSteam.x / 100) * w;
+        const steamY = (ATMOSPHERE_ANCHORS.cocoaSteam.y / 100) * h;
+        for (const s of steam) {
+          s.progress = (s.progress + s.speed) % 1;
+          const p = s.progress;
+          const alpha = Math.sin(p * Math.PI) * 0.34;
+          const basePctX =
+            ATMOSPHERE_ANCHORS.cocoaSteam.x +
+            s.offsetX +
+            Math.sin(p * 6 + s.phase) * s.amp;
+          const basePctY = ATMOSPHERE_ANCHORS.cocoaSteam.y - p * 7.5;
 
-        let breezePushX = 0;
-        if (ptr) {
-          const dx = basePctX - ptr.x;
-          const dy = basePctY - ptr.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 10 && dist > 0.1) {
-            breezePushX = ((dx / dist) * (10 - dist) * 0.22) * (w / 100);
+          let breezePushX = 0;
+          if (ptr) {
+            const dx = basePctX - ptr.x;
+            const dy = basePctY - ptr.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 10 && dist > 0.1) {
+              breezePushX = ((dx / dist) * (10 - dist) * 0.22) * (w / 100);
+            }
           }
+
+          const x =
+            steamX +
+            (s.offsetX / 100) * w +
+            Math.sin(p * 6 + s.phase) * (s.amp / 100) * w +
+            breezePushX;
+          const y = steamY - p * (h * 0.075);
+          const r = s.size * dpr * (0.65 + p * 0.9);
+          const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+          grad.addColorStop(0, `rgba(255, 250, 240, ${alpha.toFixed(3)})`);
+          grad.addColorStop(1, "rgba(255, 250, 240, 0)");
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
         }
+        ctx.restore();
 
-        const x =
-          steamX +
-          (s.offsetX / 100) * w +
-          Math.sin(p * 6 + s.phase) * (s.amp / 100) * w +
-          breezePushX;
-        const y = steamY - p * (h * 0.075);
-        const r = s.size * dpr * (0.65 + p * 0.9);
-        const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-        grad.addColorStop(0, `rgba(255, 250, 240, ${alpha.toFixed(3)})`);
-        grad.addColorStop(1, "rgba(255, 250, 240, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
-        ctx.fill();
+        // 4. Sleeping mouse drifting Zzz
+        ctx.save();
+        const zBaseX = (ATMOSPHERE_ANCHORS.mouseZzz.x / 100) * w;
+        const zBaseY = (ATMOSPHERE_ANCHORS.mouseZzz.y / 100) * h;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (const z of zzzs) {
+          z.progress = (z.progress + z.speed) % 1;
+          const p = z.progress;
+          const alpha = Math.sin(p * Math.PI) * 0.72;
+          const x = zBaseX + Math.sin(p * 5) * w * 0.008 + z.drift * p * w * 0.015;
+          const y = zBaseY - p * h * 0.065;
+          const fontSize = Math.round((10 + p * 6) * dpr);
+          ctx.font = `italic 600 ${fontSize}px Georgia, serif`;
+          ctx.fillStyle = `rgba(255, 248, 232, ${alpha.toFixed(3)})`;
+          ctx.shadowColor = "rgba(59, 42, 30, 0.55)";
+          ctx.shadowBlur = 4 * dpr;
+          ctx.fillText(z.char, x, y);
+        }
+        ctx.restore();
       }
-      ctx.restore();
+      } // end if (isHollow) for interior lights, steam & Zzz
 
-      // 4. Sleeping mouse drifting Zzz
-      ctx.save();
-      const zBaseX = (ATMOSPHERE_ANCHORS.mouseZzz.x / 100) * w;
-      const zBaseY = (ATMOSPHERE_ANCHORS.mouseZzz.y / 100) * h;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (const z of zzzs) {
-        z.progress = (z.progress + z.speed) % 1;
-        const p = z.progress;
-        const alpha = Math.sin(p * Math.PI) * 0.72;
-        const x = zBaseX + Math.sin(p * 5) * w * 0.008 + z.drift * p * w * 0.015;
-        const y = zBaseY - p * h * 0.065;
-        const fontSize = Math.round((10 + p * 6) * dpr);
-        ctx.font = `italic 600 ${fontSize}px Georgia, serif`;
-        ctx.fillStyle = `rgba(255, 248, 232, ${alpha.toFixed(3)})`;
-        ctx.shadowColor = "rgba(59, 42, 30, 0.55)";
-        ctx.shadowBlur = 4 * dpr;
-        ctx.fillText(z.char, x, y);
-      }
-      ctx.restore();
-
-      // 5. Outdoor snow + door window snow
+      // 5. Outdoor snow + door window snow + cave ceiling-opening snow
       const speedMult =
         atm.snowMode === "blizzard"
           ? 2.2
@@ -621,6 +628,7 @@ export function AtmosphereCanvas({
         }
 
         if (f.inWindow) {
+          if (!isHollow) continue;
           const minY = ATMOSPHERE_ANCHORS.doorWindow.y - 4.5;
           const maxY = ATMOSPHERE_ANCHORS.doorWindow.y + 4.5;
           const minX = ATMOSPHERE_ANCHORS.doorWindow.x - 4.5;
@@ -641,7 +649,26 @@ export function AtmosphereCanvas({
             ctx.arc(px, py, f.r * dpr, 0, Math.PI * 2);
             ctx.fill();
           }
-        } else {
+        } else if (isCave) {
+          // Cave: snow drifts down from the top-center ceiling opening
+          const halfSpan = 11 + (Math.max(0, f.y) / 72) * 7;
+          if (f.y > 72 || f.y < 2 || Math.abs(f.x - 50) > halfSpan) {
+            f.y = 2 + Math.random() * 10;
+            f.x = 40 + Math.random() * 20;
+          }
+          const topFade = Math.min(1, Math.max(0, (f.y - 2) / 6));
+          const bottomFade = Math.min(1, Math.max(0, (72 - f.y) / 16));
+          const sideFade = Math.min(1, Math.max(0, (halfSpan - Math.abs(f.x - 50)) / 4));
+          const fade = topFade * bottomFade * sideFade;
+          if (fade > 0.02) {
+            const px = (f.x / 100) * w;
+            const py = (f.y / 100) * h;
+            ctx.fillStyle = `rgba(235, 246, 255, ${(f.alpha * 0.82 * fade).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(px, py, f.r * dpr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (isHollow) {
           if (f.y > 98) {
             f.y = 2;
             f.x = Math.random() * 40;
@@ -660,6 +687,21 @@ export function AtmosphereCanvas({
             ctx.arc(px, py, f.r * dpr, 0, Math.PI * 2);
             ctx.fill();
           }
+        } else {
+          // Outdoor scenes: snow drifts across the full stage width
+          if (f.y > 98) {
+            f.y = 2;
+            f.x = Math.random() * 100;
+          }
+          if (f.x > 100) f.x = 0;
+          if (f.x < 0) f.x = 100;
+
+          const px = (f.x / 100) * w;
+          const py = (f.y / 100) * h;
+          ctx.fillStyle = `rgba(255, 255, 255, ${(f.alpha * 0.85).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(px, py, f.r * dpr, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
       ctx.restore();

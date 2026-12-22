@@ -1,4 +1,5 @@
 import { SCENE_ASSETS } from "@/data/sceneData";
+import { STORY_ENDING_MODAL_CLASS } from "@/lib/modalLayout";
 import type { PlayerGender } from "@/types";
 
 interface CorpsesEndingModalProps {
@@ -25,7 +26,9 @@ export function CorpsesEndingModal({
       aria-labelledby="corpses-ending-title"
       className="fixed inset-0 z-[72] flex items-center justify-center bg-[#090405]/94 p-3 backdrop-blur-sm sm:p-6"
     >
-      <div className="relative flex w-full max-w-4xl flex-col items-center overflow-hidden rounded-2xl border border-[#8f1d1d]/65 bg-gradient-to-b from-[#1a0a0c] to-[#0b0405] p-5 text-center text-parchment shadow-[0_0_80px_rgba(160,20,20,0.45)] sm:p-8">
+      <div
+        className={`relative flex ${STORY_ENDING_MODAL_CLASS} flex-col items-center overflow-hidden rounded-2xl border border-[#8f1d1d]/65 bg-gradient-to-b from-[#1a0a0c] to-[#0b0405] p-5 text-center text-parchment shadow-[0_0_80px_rgba(160,20,20,0.45)] sm:p-8`}
+      >
         <span className="inline-block rounded-full border border-[#d45d48]/45 bg-[#d45d48]/15 px-3 py-1 text-xs font-semibold tracking-widest text-[#ff9b85]">
           BAD ENDING · 無數個失敗的自己
         </span>

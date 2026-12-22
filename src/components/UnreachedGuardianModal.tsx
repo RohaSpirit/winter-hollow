@@ -3,6 +3,8 @@ import { AreaRevealOverlay, type RevealData } from "@/components/AreaRevealOverl
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
+import { useCutsceneKeys } from "@/lib/useCutsceneKeys";
 import type { PlayerGender } from "@/types";
 
 interface UnreachedGuardianModalProps {
@@ -1434,6 +1436,37 @@ export function UnreachedGuardianModal({
   const currentIntroSlide =
     introStep !== null ? PRE_BATTLE_SLIDES[introStep] ?? null : null;
 
+  const prevIntro = () => {
+    if (introStep === null || introStep <= 0) return;
+    audioEngine.playWoodTap();
+    setIntroStep((prev) => (prev !== null && prev > 0 ? prev - 1 : prev));
+  };
+
+  const prevTransition = () => {
+    if (phaseTransitionStep === null || phaseTransitionStep <= 0) return;
+    audioEngine.playWoodTap();
+    setPhaseTransitionStep((prev) =>
+      prev !== null && prev > 0 ? prev - 1 : prev,
+    );
+  };
+
+  useCutsceneKeys({
+    enabled: Boolean(currentIntroSlide),
+    onNext: advanceIntro,
+    onPrev: prevIntro,
+  });
+
+  useCutsceneKeys({
+    enabled: Boolean(currentTransition),
+    onNext: advanceTransition,
+    onPrev: prevTransition,
+  });
+
+  useCutsceneKeys({
+    enabled: !currentIntroSlide && stage === 3,
+    onNext: onPass,
+  });
+
   return (
     <div
       role="dialog"
@@ -1443,7 +1476,7 @@ export function UnreachedGuardianModal({
     >
       <div
         key={currentIntroSlide?.shake ? `quake-${introStep}` : "dialog"}
-        className={`relative flex w-full max-w-[min(76rem,calc((100dvh-9.5rem)*16/9))] flex-col overflow-hidden rounded-3xl border border-frost/35 bg-[#0e141f] shadow-[0_28px_90px_rgba(0,0,0,0.85)] ${
+        className={`relative flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-frost/35 bg-[#0e141f] shadow-[0_28px_90px_rgba(0,0,0,0.85)] ${
           currentIntroSlide?.shake ? "animate-[dialogue-jolt_460ms_ease-out_2]" : ""
         }`}
       >
@@ -1620,15 +1653,26 @@ export function UnreachedGuardianModal({
                     <span className="text-[11px] text-parchment/55">
                       安撫 {STAGE2_NODES} 顆「冰結心核」即可平息未至者的悲鳴
                     </span>
-                    <button
-                      type="button"
-                      onClick={advanceTransition}
-                      className="cursor-pointer rounded-xl bg-amber-warm px-5 py-2 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
-                    >
-                      {(phaseTransitionStep ?? 0) >= transitionDialogues.length - 1
-                        ? "迎戰第二階段 →"
-                        : "繼續 ›"}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {(phaseTransitionStep ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={prevTransition}
+                          className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
+                        >
+                          ‹ 上一句
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={advanceTransition}
+                        className="cursor-pointer rounded-xl bg-amber-warm px-5 py-2 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
+                      >
+                        {(phaseTransitionStep ?? 0) >= transitionDialogues.length - 1
+                          ? "迎戰第二階段 →"
+                          : "繼續 (Space) ›"}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1689,15 +1733,26 @@ export function UnreachedGuardianModal({
                   {currentIntroSlide.subline}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={advanceIntro}
-                className="shrink-0 cursor-pointer rounded-xl bg-amber-warm px-6 py-2.5 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
-              >
-                {(introStep ?? 0) >= PRE_BATTLE_SLIDES.length - 1
-                  ? "迎戰不融者 →"
-                  : "繼續 ›"}
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {(introStep ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={prevIntro}
+                    className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
+                  >
+                    ‹ 上一句
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={advanceIntro}
+                  className="cursor-pointer rounded-xl bg-amber-warm px-6 py-2.5 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
+                >
+                  {(introStep ?? 0) >= PRE_BATTLE_SLIDES.length - 1
+                    ? "迎戰不融者 →"
+                    : "繼續 (Space) ›"}
+                </button>
+              </div>
             </div>
           ) : stage < 3 ? (
             <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
 import type { PlayerGender } from "@/types";
 
 interface ChaseMinigameProps {
@@ -687,7 +688,9 @@ export function ChaseMinigame({
       aria-label="黑夜森林追逐戰"
       className="fixed inset-0 z-[65] flex items-center justify-center bg-[#060913]/92 p-3 backdrop-blur-sm sm:p-6"
     >
-      <div className="relative flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#4a628a]/50 bg-[#0d1426] shadow-[0_0_60px_rgba(0,0,0,0.75)]">
+      <div
+        className={`relative flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-2xl border border-[#4a628a]/50 bg-[#0d1426] shadow-[0_0_60px_rgba(0,0,0,0.75)]`}
+      >
         {/* Top Chase HUD */}
         <div className="flex items-center justify-between border-b border-white/10 bg-[#121c33] px-4 py-2.5 text-parchment">
           <div className="flex items-center gap-3">

@@ -1,3 +1,5 @@
+import { STORY_ENDING_MODAL_CLASS } from "@/lib/modalLayout";
+
 interface TrueEndingModalProps {
   elapsedSeconds: number;
   onRestart: () => void;
@@ -19,7 +21,9 @@ export function TrueEndingModal({
       aria-labelledby="true-ending-title"
       className="fixed inset-0 z-[70] flex items-center justify-center bg-[#090d16]/88 p-4 backdrop-blur-sm"
     >
-      <div className="relative w-full max-w-xl rounded-2xl border border-amber-glow/55 bg-gradient-to-b from-[#1a2234] to-[#0f131d] p-6 text-center text-parchment shadow-[0_0_70px_rgba(245,192,101,0.28)] sm:p-8">
+      <div
+        className={`relative ${STORY_ENDING_MODAL_CLASS} rounded-2xl border border-amber-glow/55 bg-gradient-to-b from-[#1a2234] to-[#0f131d] p-6 text-center text-parchment shadow-[0_0_70px_rgba(245,192,101,0.28)] sm:p-8`}
+      >
         <span className="inline-block rounded-full border border-amber-glow/40 bg-amber-glow/15 px-3 py-1 text-xs font-semibold tracking-widest text-amber-glow">
           TRUE ENDING · 破曉逃離
         </span>
