@@ -1,4 +1,19 @@
 import type { EggSoundKind } from "@/types";
+import { BGM_TRACKS, type BgmPlayOptions, type BgmTrackId } from "@/lib/bgm";
+
+const BGM_MIX_LEVEL = 0.7;
+const DEFAULT_AMBIENCE_LEVEL = 0.065;
+
+interface ActiveBgmChannel {
+  trackId: BgmTrackId;
+  audio: HTMLAudioElement;
+  trackGain: number;
+  /** Normalized 0..1 envelope factor controlled by fade animations */
+  fadeFactor: number;
+  rafId: number | null;
+  mediaSource: MediaElementAudioSourceNode | null;
+  gainNode: GainNode | null;
+}
 
 class CozyAudioEngine {
   private ctx: AudioContext | null = null;
@@ -7,7 +22,19 @@ class CozyAudioEngine {
   private ambienceSource: AudioBufferSourceNode | null = null;
   private muted = false;
   private ambienceEnabled = false;
+  private ambienceLevel = DEFAULT_AMBIENCE_LEVEL;
   private volume = 0.75;
+  private bgmVolume = 0.75;
+  private mediaVolumeReadOnly: boolean | null = null;
+
+  private activeBgm: ActiveBgmChannel | null = null;
+  private fadingOutChannels = new Set<ActiveBgmChannel>();
+  private targetTrackId: BgmTrackId | null = null;
+  private bgmTransitionToken = 0;
+  private bgmDelayTimer: number | null = null;
+  private dripTimers: number[] = [];
+  private unlockListenersBound = false;
+  private pendingUnlockFadeInMs = 800;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === "undefined") {
@@ -44,6 +71,12 @@ class CozyAudioEngine {
       const target = this.muted ? 0 : this.volume;
       this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.05);
     }
+    this.syncAllBgmVolumes();
+  }
+
+  public setBgmVolume(nextBgmVolume: number): void {
+    this.bgmVolume = Math.min(1, Math.max(0, nextBgmVolume));
+    this.syncAllBgmVolumes();
   }
 
   public setMuted(muted: boolean): void {
@@ -53,9 +86,347 @@ class CozyAudioEngine {
       this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.05);
     }
     if (this.ambienceGain && this.ctx) {
-      const target = !muted && this.ambienceEnabled ? 0.065 : 0.0001;
+      const target = !muted && this.ambienceEnabled ? this.ambienceLevel : 0.0001;
       this.ambienceGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
     }
+    this.syncAllBgmVolumes();
+    if (!muted && this.activeBgm && this.activeBgm.audio.paused) {
+      void this.tryStartChannelAudio(this.activeBgm, 500);
+    }
+  }
+
+  public setAmbienceLevel(level: number): void {
+    this.ambienceLevel = Math.min(0.16, Math.max(0.01, level));
+    if (this.ambienceGain && this.ctx) {
+      const target =
+        this.ambienceEnabled && !this.muted ? this.ambienceLevel : 0.0001;
+      this.ambienceGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.45);
+    }
+  }
+
+  public resetAmbienceLevel(): void {
+    this.setAmbienceLevel(DEFAULT_AMBIENCE_LEVEL);
+  }
+
+  private isMediaVolumeReadOnly(): boolean {
+    if (this.mediaVolumeReadOnly !== null) return this.mediaVolumeReadOnly;
+    if (typeof window === "undefined") return false;
+    try {
+      const probe = new Audio();
+      probe.volume = 0.5;
+      this.mediaVolumeReadOnly = Math.abs(probe.volume - 0.5) > 0.05;
+    } catch {
+      this.mediaVolumeReadOnly = false;
+    }
+    return this.mediaVolumeReadOnly;
+  }
+
+  private attachWebAudioGainIfNeeded(channel: ActiveBgmChannel): void {
+    if (channel.gainNode || !this.isMediaVolumeReadOnly()) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const source = ctx.createMediaElementSource(channel.audio);
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(gain);
+      gain.connect(ctx.destination);
+      channel.mediaSource = source;
+      channel.gainNode = gain;
+    } catch {
+      // Fall back to HTMLAudioElement.volume if MediaElementSource cannot attach
+    }
+  }
+
+  private computeChannelVolume(channel: ActiveBgmChannel): number {
+    if (this.muted) return 0;
+    const raw =
+      this.volume *
+      this.bgmVolume *
+      BGM_MIX_LEVEL *
+      channel.trackGain *
+      channel.fadeFactor;
+    return Math.min(1, Math.max(0, raw));
+  }
+
+  private applyChannelVolume(channel: ActiveBgmChannel): void {
+    const level = this.computeChannelVolume(channel);
+    if (channel.gainNode && this.ctx) {
+      channel.gainNode.gain.setTargetAtTime(level, this.ctx.currentTime, 0.02);
+      channel.audio.muted = this.muted || level <= 0.0001;
+    } else {
+      channel.audio.muted = this.muted;
+      channel.audio.volume = level;
+    }
+  }
+
+  private syncAllBgmVolumes(): void {
+    if (this.activeBgm) {
+      this.applyChannelVolume(this.activeBgm);
+    }
+    for (const ch of this.fadingOutChannels) {
+      this.applyChannelVolume(ch);
+    }
+  }
+
+  private clearScheduledBgmTimers(): void {
+    if (this.bgmDelayTimer !== null) {
+      window.clearTimeout(this.bgmDelayTimer);
+      this.bgmDelayTimer = null;
+    }
+    for (const timerId of this.dripTimers) {
+      window.clearTimeout(timerId);
+    }
+    this.dripTimers = [];
+  }
+
+  private stopChannelImmediately(channel: ActiveBgmChannel): void {
+    if (channel.rafId !== null) {
+      window.cancelAnimationFrame(channel.rafId);
+      channel.rafId = null;
+    }
+    channel.audio.pause();
+    channel.mediaSource?.disconnect();
+    channel.gainNode?.disconnect();
+    channel.mediaSource = null;
+    channel.gainNode = null;
+    channel.audio.removeAttribute("src");
+    channel.audio.load();
+    this.fadingOutChannels.delete(channel);
+  }
+
+  private animateChannelFade(
+    channel: ActiveBgmChannel,
+    from: number,
+    to: number,
+    durationMs: number,
+    onDone?: () => void,
+  ): void {
+    if (channel.rafId !== null) {
+      window.cancelAnimationFrame(channel.rafId);
+      channel.rafId = null;
+    }
+    if (durationMs <= 16) {
+      channel.fadeFactor = to;
+      this.applyChannelVolume(channel);
+      onDone?.();
+      return;
+    }
+
+    const startTime = performance.now();
+    channel.fadeFactor = from;
+    this.applyChannelVolume(channel);
+
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / durationMs);
+      // Smooth ease-in-out curve
+      const eased =
+        progress < 0.5
+          ? 2 * progress * progress
+          : 1 - Math.pow(-2 * progress + 2, 2) / 2;
+      channel.fadeFactor = from + (to - from) * eased;
+      this.applyChannelVolume(channel);
+
+      if (progress < 1) {
+        channel.rafId = window.requestAnimationFrame(step);
+      } else {
+        channel.rafId = null;
+        onDone?.();
+      }
+    };
+
+    channel.rafId = window.requestAnimationFrame(step);
+  }
+
+  private fadeOutChannel(channel: ActiveBgmChannel, fadeOutMs: number): void {
+    this.fadingOutChannels.add(channel);
+    const startFactor = channel.fadeFactor;
+    if (startFactor <= 0.001 || channel.audio.paused) {
+      this.stopChannelImmediately(channel);
+      return;
+    }
+    this.animateChannelFade(channel, startFactor, 0, fadeOutMs, () => {
+      this.stopChannelImmediately(channel);
+    });
+  }
+
+  private bindAutoplayUnlock(): void {
+    if (this.unlockListenersBound || typeof window === "undefined") return;
+    this.unlockListenersBound = true;
+
+    const handleUnlock = () => {
+      this.unbindAutoplayUnlock();
+      if (this.ctx && this.ctx.state === "suspended") {
+        void this.ctx.resume();
+      }
+      if (this.activeBgm && this.activeBgm.audio.paused && !this.muted) {
+        void this.tryStartChannelAudio(
+          this.activeBgm,
+          this.pendingUnlockFadeInMs,
+        );
+      }
+    };
+
+    this.unlockHandler = handleUnlock;
+    window.addEventListener("pointerdown", handleUnlock, { capture: true });
+    window.addEventListener("keydown", handleUnlock, { capture: true });
+    window.addEventListener("touchstart", handleUnlock, { capture: true });
+  }
+
+  private unlockHandler: (() => void) | null = null;
+
+  private unbindAutoplayUnlock(): void {
+    if (!this.unlockListenersBound || !this.unlockHandler) return;
+    this.unlockListenersBound = false;
+    window.removeEventListener("pointerdown", this.unlockHandler, {
+      capture: true,
+    });
+    window.removeEventListener("keydown", this.unlockHandler, {
+      capture: true,
+    });
+    window.removeEventListener("touchstart", this.unlockHandler, {
+      capture: true,
+    });
+    this.unlockHandler = null;
+  }
+
+  private async tryStartChannelAudio(
+    channel: ActiveBgmChannel,
+    fadeInMs: number,
+  ): Promise<void> {
+    this.attachWebAudioGainIfNeeded(channel);
+    if (this.ctx && this.ctx.state === "suspended") {
+      void this.ctx.resume();
+    }
+    channel.fadeFactor = 0;
+    this.applyChannelVolume(channel);
+    try {
+      await channel.audio.play();
+      if (this.activeBgm !== channel) {
+        this.stopChannelImmediately(channel);
+        return;
+      }
+      this.animateChannelFade(channel, 0, 1, fadeInMs);
+    } catch {
+      // Browser blocked autoplay before user gesture; retry on first gesture
+      if (this.activeBgm === channel) {
+        this.pendingUnlockFadeInMs = fadeInMs;
+        this.bindAutoplayUnlock();
+      }
+    }
+  }
+
+  /**
+   * Switch or stop background music smoothly.
+   * Passing the same trackId (without restart: true) preserves continuous playback.
+   */
+  public playBgm(
+    trackId: BgmTrackId | null,
+    options?: BgmPlayOptions,
+  ): void {
+    if (typeof window === "undefined") return;
+
+    const fadeOutMs = options?.fadeOutMs ?? 900;
+    const fadeInMs = options?.fadeInMs ?? 1100;
+    const delayMs = options?.delayMs ?? 0;
+    const restart = options?.restart ?? false;
+
+    if (!restart && this.targetTrackId === trackId) {
+      // If same track is already active (or scheduled) and just blocked by autoplay, keep it seamlessly
+      if (
+        trackId !== null &&
+        this.activeBgm?.trackId === trackId &&
+        this.activeBgm.audio.paused &&
+        !this.muted
+      ) {
+        void this.tryStartChannelAudio(this.activeBgm, fadeInMs);
+      }
+      return;
+    }
+
+    this.targetTrackId = trackId;
+    const token = ++this.bgmTransitionToken;
+    this.clearScheduledBgmTimers();
+
+    if (this.activeBgm) {
+      const previous = this.activeBgm;
+      this.activeBgm = null;
+      this.fadeOutChannel(previous, fadeOutMs);
+    }
+
+    if (trackId === null) {
+      return;
+    }
+
+    const startTargetTrack = () => {
+      if (this.bgmTransitionToken !== token) return;
+      const meta = BGM_TRACKS[trackId];
+      if (!meta) return;
+
+      const audio = new Audio(meta.src);
+      audio.loop = true;
+      audio.preload = "auto";
+      audio.volume = 0;
+
+      const channel: ActiveBgmChannel = {
+        trackId,
+        audio,
+        trackGain: meta.gain ?? 1,
+        fadeFactor: 0,
+        rafId: null,
+        mediaSource: null,
+        gainNode: null,
+      };
+      this.activeBgm = channel;
+      void this.tryStartChannelAudio(channel, fadeInMs);
+    };
+
+    if (delayMs > 0) {
+      if (options?.bloodDripBeforeStart) {
+        const dripOffsets = [450, 1450, 2400].filter((ms) => ms < delayMs);
+        for (const offsetMs of dripOffsets) {
+          const timerId = window.setTimeout(() => {
+            if (this.bgmTransitionToken !== token) return;
+            this.playBloodDrip();
+          }, offsetMs);
+          this.dripTimers.push(timerId);
+        }
+      }
+      this.bgmDelayTimer = window.setTimeout(() => {
+        this.bgmDelayTimer = null;
+        startTargetTrack();
+      }, delayMs);
+    } else {
+      startTargetTrack();
+    }
+  }
+
+  public stopBgm(fadeOutMs = 800): void {
+    this.playBgm(null, { fadeOutMs });
+  }
+
+  public playBloodDrip(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    // Soft hollow water/blood drop plink (pitched downward then tiny resonant bubble)
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(620 + Math.random() * 90, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.065);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.11);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.11, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
+
+    osc.connect(gain);
+    gain.connect(this.outputNode ?? ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.18);
   }
 
   public setAmbience(enabled: boolean): void {
@@ -99,7 +470,7 @@ class CozyAudioEngine {
     }
 
     if (this.ambienceGain) {
-      const target = enabled && !this.muted ? 0.065 : 0.0001;
+      const target = enabled && !this.muted ? this.ambienceLevel : 0.0001;
       this.ambienceGain.gain.setTargetAtTime(target, ctx.currentTime, 0.35);
     }
   }

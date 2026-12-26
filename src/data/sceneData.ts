@@ -8,6 +8,7 @@ import type {
   SceneHotspot,
   SecretEgg,
   TruthClue,
+  WormDigSpot,
 } from "@/types";
 
 export const SCENE_ASSETS = {
@@ -27,6 +28,11 @@ export const SCENE_ASSETS = {
   unreachedPhase2Clock: "./assets/冰霜時鐘亡者巨像.avif",
   unreachedPhase2Legion: "./assets/幽冥雪境的亡者旅團.avif",
   unreachedPhase3: "./assets/雪谷燈火下的靈魂旅隊.avif",
+  unreachedClockSigil: "./assets/unreached-clock-sigil.avif",
+  unreachedLantern: "./assets/unreached-lantern.avif",
+  unreachedIceCore: "./assets/unreached-ice-core.avif",
+  unreachedWraith: "./assets/unreached-wraith.avif",
+  unreachedArenaBg: "./assets/unreached-arena-bg.avif",
   klotskiGateClosed: "./assets/Gemini_Generated_Image_052ab0e6ae445526_.avif",
   klotskiGateOpen: "./assets/Gemini_Generated_Image_052ab0e6ae445526 (1)_.avif",
   klotskiBoard: "./assets/Gemini_Generated_Image_052ab0e6ae445526.avif",
@@ -69,6 +75,11 @@ export const SCENE_ASSETS = {
   maroPhase1: "./assets/幽影蘑菇少年的靈魂蛻變.avif",
   maroPhase2: "./assets/含淚蘑菇幽靈少年.avif",
   maroPhase3: "./assets/巨型幽靈蘑菇男孩人體藝術.avif",
+  maroSigil: "./assets/maro-sigil.avif",
+  maroHolyDaisy: "./assets/maro-holy-daisy.avif",
+  maroSpiritWings: "./assets/maro-spirit-wings.avif",
+  maroArenaPhase2: "./assets/maro-arena-phase2.avif",
+  maroArenaPhase3: "./assets/maro-arena-phase3.avif",
   maroMemory1: "./assets/雪地裡的溫柔小花-1.avif",
   maroMemory2: "./assets/雪林中的燈火與小花-2.avif",
   maroMemory3: "./assets/雪林中的祈愿之花-3.avif",
@@ -97,7 +108,7 @@ export const SCENE_ASSETS = {
   ],
   bossPhase2To3: "./assets/boss-phase2-to-3.avif",
   bossPhase3: "./assets/巨型蘑菇樹魔與奧術魔環.avif",
-  bossSkillPhase3: "./assets/蘑菇巨樹魔王施放能量動畫.gif",
+  bossSkillPhase3: "./assets/boss-skill-phase3.webp",
   bossFarewell: "./assets/boss-elf-farewell.avif",
   bossSigil: "./assets/boss-node-sigil.avif",
   bossIceFloor: "./assets/裂痕綻放的冰晶地面.avif",
@@ -110,10 +121,13 @@ export const SCENE_ASSETS = {
   ],
   bossRootSpike: "./assets/雪覆扭曲巨根破地而出.avif",
   bossMushroomMinion: "./assets/boss-mushroom-minion.avif",
-  bossSkillSlash: "./assets/boss-skill-slash.gif",
-  bossSkillRoar: "./assets/boss-skill-roar.gif",
-  bossSkillBeam: "./assets/boss-skill-beam.gif",
-  bossSkillMushroom: "./assets/boss-skill-mushroom.gif",
+  bossMashClaw1: "./assets/boss-mash-claw-1.avif",
+  bossMashClaw2: "./assets/boss-mash-claw-2.avif",
+  bossMashClaw3: "./assets/boss-mash-claw-3.avif",
+  bossSkillSlash: "./assets/boss-skill-slash.webp",
+  bossSkillRoar: "./assets/boss-skill-roar.webp",
+  bossSkillBeam: "./assets/boss-skill-beam.webp",
+  bossSkillMushroom: "./assets/boss-skill-mushroom.webp",
   endingBadCorpses: "./assets/ending-bad-corpses.avif",
   endingBadCorpsesMale: "./assets/ending-bad-corpses-male.avif",
   endingBadCorpsesFemale: "./assets/ending-bad-corpses-female.avif",
@@ -150,6 +164,9 @@ export const SCENE_ASSETS = {
   foreground: "./assets/layer-foreground.avif",
   scrollBanner: "./assets/scroll-banner.avif",
   checklistScroll: "./assets/checklist-scroll.avif",
+  shovel: "./assets/shovel.avif",
+  earthworm: "./assets/earthworm.avif",
+  goldenEarthworm: "./assets/goldenEarthworm.avif",
 } as const;
 
 export const ATMOSPHERE_ANCHORS = {
@@ -789,6 +806,41 @@ export const MARO_MEMORY_CHAINS: readonly MaroMemoryChain[] = [
   },
 ] as const;
 
+export const WORM_DIG_SPOTS: readonly WormDigSpot[] = [
+  {
+    id: "forest-dig-root",
+    scene: "forest",
+    name: "樹根旁的鬆軟泥土",
+    x: 20,
+    y: 74,
+    goldenChance: 0.16,
+  },
+  {
+    id: "forest-dig-bank",
+    scene: "forest",
+    name: "溪岸邊的濕潤雪土",
+    x: 64,
+    y: 69,
+    goldenChance: 0.2,
+  },
+  {
+    id: "crossroads-dig-moss",
+    scene: "crossroads",
+    name: "路標下的落葉土堆",
+    x: 36,
+    y: 74,
+    goldenChance: 0.18,
+  },
+  {
+    id: "crossroads-dig-stump",
+    scene: "crossroads",
+    name: "枯木旁的肥沃雪土",
+    x: 68,
+    y: 76,
+    goldenChance: 0.22,
+  },
+] as const;
+
 export const FISHING_LOOT_TABLE: readonly FishingLootItem[] = [
   // 9 Normal Materials / Junk (hit zone 24%, 1 hit)
   {
@@ -972,27 +1024,27 @@ export const FISHING_LOOT_TABLE: readonly FishingLootItem[] = [
     speed: 1.15,
     dialogue: "看起來在冬湖裡生活很久的老魚，眼神十分沉穩。",
   },
-  // 1 Special Fish (hit zone 12%, 3 hits)
+  // 1 Special Fish (rebalanced: forgiving 20% zone, 2 hits, comfortable speed)
   {
     id: "special-rainbow-fish",
     name: "★ 虹彩幻冬魚",
     src: "./assets/rainbowFish.avif",
     rarity: "special-fish",
-    zoneWidthPct: 12,
-    hitsRequired: 3,
-    speed: 1.4,
+    zoneWidthPct: 20,
+    hitsRequired: 2,
+    speed: 1.08,
     dialogue:
       "「……不可思議……這條魚身上竟然同時映照著四季的色彩！」\n傳說只有時間停滯的冬湖深處才會誕生虹彩幻冬魚，魚鱗裡彷彿藏著春天尚未枯萎的倒影。",
   },
-  // 1 Special Key (hit zone 8%, 4 hits)
+  // 1 Special Key (rebalanced: forgiving 18% zone, 3 hits, comfortable speed)
   {
     id: "special-snow-key",
     name: "✦ 冰晶雪花鑰匙",
     src: "./assets/Gemini_Generated_Image_48666c547febfc15 (9).avif",
     rarity: "special-key",
-    zoneWidthPct: 8,
-    hitsRequired: 4,
-    speed: 1.55,
+    zoneWidthPct: 18,
+    hitsRequired: 3,
+    speed: 1.15,
     dialogue:
       "「……這把冰涼卻透亮的雪花鑰匙……就是無名靈魂遺失在湖底的信物嗎？」\n鑰匙柄上凝結著不融的霜花，握在手心時，似乎聽見遠方傳來一聲輕微的呼喚——趕快帶回「無名者之墓」吧！",
   },

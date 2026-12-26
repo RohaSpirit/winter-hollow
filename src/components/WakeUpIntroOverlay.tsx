@@ -1,4 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CompactVolumeBar } from "@/components/AudioControl";
+import {
+  CUTSCENE_BADGE_CLASS,
+  CUTSCENE_LINE_CLASS,
+  CUTSCENE_NEXT_BTN_CLASS,
+  CUTSCENE_PREV_BTN_CLASS,
+  CUTSCENE_STEP_CLASS,
+  CUTSCENE_SUBLINE_CLASS,
+  CutsceneDialogueBox,
+} from "@/components/CutsceneDialogueBox";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
@@ -8,6 +18,10 @@ import type { PlayerGender } from "@/types";
 
 interface WakeUpIntroOverlayProps {
   gender: PlayerGender;
+  muted: boolean;
+  bgmVolume: number;
+  onToggleMute: () => void;
+  onChangeBgmVolume: (next: number) => void;
   onComplete: () => void;
 }
 
@@ -113,10 +127,34 @@ function getIntroSlides(gender: PlayerGender): IntroSlide[] {
 
 export function WakeUpIntroOverlay({
   gender,
+  muted,
+  bgmVolume,
+  onToggleMute,
+  onChangeBgmVolume,
   onComplete,
 }: WakeUpIntroOverlayProps) {
   const slides = getIntroSlides(gender);
   const [stepIndex, setStepIndex] = useState(0);
+
+  // 風雪聲隨意識恢復逐漸清晰，馬許現身時略為柔和
+  useEffect(() => {
+    const level =
+      stepIndex <= 1
+        ? 0.032
+        : stepIndex <= 3
+          ? 0.058
+          : stepIndex <= 6
+            ? 0.095
+            : 0.048;
+    audioEngine.setAmbienceLevel(level);
+  }, [stepIndex]);
+
+  useEffect(() => {
+    return () => {
+      audioEngine.resetAmbienceLevel();
+    };
+  }, []);
+
   const current = slides[stepIndex];
   if (!current) return null;
   const isLast = stepIndex >= slides.length - 1;
@@ -149,6 +187,15 @@ export function WakeUpIntroOverlay({
       onClick={handleAdvance}
       className="relative flex h-dvh w-full cursor-pointer flex-col items-center justify-center overflow-hidden bg-[#080a0e] px-3 py-4 select-none sm:px-6"
     >
+      {/* Volume Control */}
+      <CompactVolumeBar
+        muted={muted}
+        bgmVolume={bgmVolume}
+        onToggleMute={onToggleMute}
+        onChangeBgmVolume={onChangeBgmVolume}
+        className="absolute top-4 left-4 z-30"
+      />
+
       {/* Skip Button */}
       <button
         type="button"
@@ -200,58 +247,63 @@ export function WakeUpIntroOverlay({
           />
         </div>
 
-        {/* Subtitle Box */}
-        <div className="border-t border-parchment/15 bg-[#151210]/95 px-5 py-4 text-parchment sm:px-7 sm:py-5">
-          <div className="flex items-end justify-between gap-4">
+        {/* Unified Dark Storybook Subtitle Box */}
+        <CutsceneDialogueBox accent={current.warmGlow ? "gold" : "frost"}>
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div key={stepIndex} className="animate-fade-in-story min-w-0 flex-1">
-              <div className="mb-1.5 flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 {current.speaker ? (
                   <span
-                    className={`inline-block rounded-full px-3 py-0.5 text-xs font-bold tracking-wider ring-1 ${
+                    className={`${CUTSCENE_BADGE_CLASS} ${
                       current.speaker === "馬許"
-                        ? "bg-[#7f1d1d]/75 text-[#fca5a5] ring-[#f87171]/55"
+                        ? "border-[#f87171]/60 bg-[#450a0a]/85 text-[#fca5a5]"
                         : current.warmGlow
-                          ? "bg-amber-warm/25 text-amber-glow ring-amber-glow/40"
-                          : "bg-frost/20 text-[#b7d3e3] ring-frost/35"
+                          ? "border-amber-glow/45 bg-amber-warm/25 text-amber-glow"
+                          : "border-[#7dd3fc]/45 bg-[#0c4a6e]/65 text-[#bae6fd]"
                     }`}
                   >
                     {current.speaker}
                   </span>
                 ) : (
-                  <span className="inline-block rounded-full bg-parchment/10 px-2.5 py-0.5 text-[11px] font-medium tracking-wider text-parchment/70">
+                  <span
+                    className={`${CUTSCENE_BADGE_CLASS} border-[#e7cfa3]/30 bg-parchment/10 text-parchment/85`}
+                  >
                     ✦ 序章・雪林初醒
                   </span>
                 )}
+                <span className={CUTSCENE_STEP_CLASS}>
+                  {stepIndex + 1} / {slides.length}
+                </span>
               </div>
 
               <p
-                className={`font-serif-story text-sm leading-relaxed font-semibold sm:text-base md:text-lg ${
+                className={`${CUTSCENE_LINE_CLASS} ${
                   current.speaker === "馬許" ? "text-[#fecaca]" : "text-parchment"
                 }`}
               >
                 {current.line}
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-parchment/75 sm:text-sm">
+              <p className={CUTSCENE_SUBLINE_CLASS}>
                 {current.subline}
               </p>
             </div>
 
-            <div className="flex shrink-0 flex-col items-end gap-2">
-              <div className="flex items-center gap-1">
+            <div className="flex shrink-0 flex-col items-end gap-3">
+              <div className="flex items-center gap-1.5">
                 {slides.map((_, idx) => (
                   <span
                     key={idx}
-                    className={`h-1.5 rounded-full transition-all ${
+                    className={`h-2 rounded-full transition-all ${
                       idx === stepIndex
-                        ? "w-4 bg-amber-glow"
+                        ? "w-6 bg-amber-glow"
                         : idx < stepIndex
-                          ? "w-1.5 bg-amber-glow/45"
-                          : "w-1.5 bg-parchment/25"
+                          ? "w-2 bg-amber-glow/45"
+                          : "w-2 bg-parchment/25"
                     }`}
                   />
                 ))}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 {stepIndex > 0 && (
                   <button
                     type="button"
@@ -259,18 +311,29 @@ export function WakeUpIntroOverlay({
                       e.stopPropagation();
                       handlePrev();
                     }}
-                    className="cursor-pointer rounded-lg border border-parchment/25 bg-white/8 px-3 py-1.5 text-xs font-semibold text-parchment/85 transition hover:bg-white/15"
+                    className={CUTSCENE_PREV_BTN_CLASS}
                   >
                     ‹ 上一句
                   </button>
                 )}
-                <span className="rounded-lg border border-amber-glow/35 bg-amber-warm/20 px-3 py-1.5 text-xs font-bold text-amber-glow">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleAdvance();
+                  }}
+                  className={
+                    isLast
+                      ? "cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffdf94] px-6 py-3 text-sm font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-base"
+                      : CUTSCENE_NEXT_BTN_CLASS
+                  }
+                >
                   {isLast ? "進入冬日樹洞 →" : "繼續 (Space) ›"}
-                </span>
+                </button>
               </div>
             </div>
           </div>
-        </div>
+        </CutsceneDialogueBox>
       </div>
     </div>
   );

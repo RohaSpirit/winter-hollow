@@ -1,16 +1,21 @@
-import { SparkleIcon, VolumeOffIcon, VolumeOnIcon } from "@/components/Icons";
+import { CompactVolumeBar } from "@/components/AudioControl";
+import { SparkleIcon } from "@/components/Icons";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 
 interface TitleScreenProps {
   muted: boolean;
+  bgmVolume: number;
   onToggleMute: () => void;
+  onChangeBgmVolume: (next: number) => void;
   onStartNewJourney: () => void;
 }
 
 export function TitleScreen({
   muted,
+  bgmVolume,
   onToggleMute,
+  onChangeBgmVolume,
   onStartNewJourney,
 }: TitleScreenProps) {
 
@@ -23,25 +28,14 @@ export function TitleScreen({
       />
       <SnowfallOverlay flakeCount={65} className="z-20" />
 
-      {/* Sound toggle */}
-      <button
-        type="button"
-        onClick={onToggleMute}
-        aria-label={muted ? "開啟音效" : "靜音"}
-        className="absolute top-4 right-4 z-20 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-parchment/25 bg-bark/75 px-3 py-1.5 text-xs font-semibold text-parchment backdrop-blur-sm transition hover:bg-bark"
-      >
-        {muted ? (
-          <>
-            <VolumeOffIcon className="h-4 w-4 text-parchment/75" />
-            <span>靜音中</span>
-          </>
-        ) : (
-          <>
-            <VolumeOnIcon className="h-4 w-4 text-amber-glow" />
-            <span>冬日音效</span>
-          </>
-        )}
-      </button>
+      {/* Sound & volume control */}
+      <CompactVolumeBar
+        muted={muted}
+        bgmVolume={bgmVolume}
+        onToggleMute={onToggleMute}
+        onChangeBgmVolume={onChangeBgmVolume}
+        className="absolute top-4 right-4 z-20"
+      />
 
       {/* Storybook Notebook Stage */}
       <div className="relative z-10 w-full max-w-[min(96vw,calc((100dvh-6rem)*4/3))] overflow-hidden rounded-3xl border border-amber-glow/25 bg-bark shadow-[0_28px_70px_rgba(0,0,0,0.65)]">
@@ -135,6 +129,11 @@ export function TitleScreen({
           </div>
         </div>
       </div>
+
+      {/* Discreet music attribution per Music Atelier Amacha terms */}
+      <p className="pointer-events-none relative z-20 mt-2.5 text-[11px] tracking-wide text-parchment/55">
+        ♪ 音樂製作：甘茶の音楽工房（Amacha）
+      </p>
     </div>
   );
 }

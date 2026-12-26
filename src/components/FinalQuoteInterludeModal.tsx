@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCutsceneKeys } from "@/lib/useCutsceneKeys";
 
 interface FinalQuoteInterludeModalProps {
@@ -20,8 +20,19 @@ export function FinalQuoteInterludeModal({
   onContinue,
 }: FinalQuoteInterludeModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [canContinue, setCanContinue] = useState(false);
 
-  useCutsceneKeys({ onNext: onContinue });
+  useEffect(() => {
+    const timer = window.setTimeout(() => setCanContinue(true), 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleContinue = () => {
+    if (!canContinue) return;
+    onContinue();
+  };
+
+  useCutsceneKeys({ enabled: canContinue, onNext: handleContinue });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -102,8 +113,10 @@ export function FinalQuoteInterludeModal({
       role="dialog"
       aria-modal="true"
       aria-label="結局序言"
-      onClick={onContinue}
-      className="animate-fade-in-story fixed inset-0 z-[72] flex cursor-pointer items-center justify-center overflow-hidden bg-black p-6 text-center select-none sm:p-10"
+      onClick={handleContinue}
+      className={`animate-fade-in-story fixed inset-0 z-[72] flex items-center justify-center overflow-hidden bg-black p-6 text-center select-none sm:p-10 ${
+        canContinue ? "cursor-pointer" : "cursor-default"
+      }`}
     >
       <canvas
         ref={canvasRef}

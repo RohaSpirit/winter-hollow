@@ -150,6 +150,17 @@ export type LoopEndingKind = "cage" | "corpses" | "rotten" | "good";
 
 export type FishingRarity = "material" | "fish" | "special-fish" | "special-key";
 
+export type BaitKind = "normal" | "golden";
+
+export interface WormDigSpot {
+  id: string;
+  scene: "forest" | "crossroads";
+  name: string;
+  x: number;
+  y: number;
+  goldenChance: number;
+}
+
 export interface FishingLootItem {
   id: string;
   name: string;

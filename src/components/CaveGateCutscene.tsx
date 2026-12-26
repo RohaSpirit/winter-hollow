@@ -1,4 +1,13 @@
 import { useState } from "react";
+import {
+  CUTSCENE_BADGE_CLASS,
+  CUTSCENE_LINE_CLASS,
+  CUTSCENE_NEXT_BTN_CLASS,
+  CUTSCENE_PREV_BTN_CLASS,
+  CUTSCENE_STEP_CLASS,
+  CUTSCENE_SUBLINE_CLASS,
+  CutsceneDialogueBox,
+} from "@/components/CutsceneDialogueBox";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
@@ -147,31 +156,36 @@ export function CaveGateCutscene({
           />
         </div>
 
-        {/* Subtitle & Action Panel */}
-        <div className="border-t border-white/10 bg-[#121722] px-5 py-4 text-parchment sm:px-7 sm:py-5">
+        {/* Unified Dark Storybook Subtitle & Action Panel */}
+        <CutsceneDialogueBox accent={slide.mood === "curse" ? "crimson" : "frost"}>
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div key={step} className="animate-fade-in-story min-w-0 flex-1">
-              <span
-                className={`inline-block rounded-full border px-3 py-0.5 text-[11px] font-bold tracking-wider ${DARK_MOOD_CLASSES[slide.mood].badge}`}
-              >
-                {slide.speaker}
-              </span>
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`${CUTSCENE_BADGE_CLASS} ${DARK_MOOD_CLASSES[slide.mood].badge}`}
+                >
+                  {slide.speaker}
+                </span>
+                <span className={CUTSCENE_STEP_CLASS}>
+                  {step + 1} / {slides.length}
+                </span>
+              </div>
               <p
-                className={`mt-1.5 font-serif-story text-sm font-semibold sm:text-base md:text-lg ${DARK_MOOD_CLASSES[slide.mood].text}`}
+                className={`${CUTSCENE_LINE_CLASS} ${DARK_MOOD_CLASSES[slide.mood].text}`}
               >
                 {slide.line}
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-parchment/75 sm:text-sm">
+              <p className={CUTSCENE_SUBLINE_CLASS}>
                 {slide.subline}
               </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2.5">
               {step > 0 && (
                 <button
                   type="button"
                   onClick={handlePrev}
-                  className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
+                  className={CUTSCENE_PREV_BTN_CLASS}
                 >
                   ‹ 上一句
                 </button>
@@ -179,13 +193,13 @@ export function CaveGateCutscene({
               <button
                 type="button"
                 onClick={handleNext}
-                className="cursor-pointer rounded-xl border border-amber-glow/45 bg-amber-warm px-5 py-2.5 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
+                className={CUTSCENE_NEXT_BTN_CLASS}
               >
                 {isLast ? "解開石門封印 →" : "繼續 (Space) ›"}
               </button>
             </div>
           </div>
-        </div>
+        </CutsceneDialogueBox>
       </div>
     </div>
   );

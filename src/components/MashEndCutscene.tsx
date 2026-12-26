@@ -1,4 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  CUTSCENE_BADGE_CLASS,
+  CUTSCENE_LINE_CLASS,
+  CUTSCENE_NEXT_BTN_CLASS,
+  CUTSCENE_PREV_BTN_CLASS,
+  CUTSCENE_STEP_CLASS,
+  CUTSCENE_SUBLINE_CLASS,
+  CutsceneDialogueBox,
+} from "@/components/CutsceneDialogueBox";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
@@ -21,12 +30,34 @@ interface EndSlide {
   warmGlow?: boolean;
 }
 
+const MOUNT_INPUT_LOCK_MS = 1200;
+const SLIDE_ADVANCE_COOLDOWN_MS = 450;
+
 export function MashEndCutscene({
   playerGender,
   onComplete,
 }: MashEndCutsceneProps) {
   const [step, setStep] = useState(0);
+  const [inputReady, setInputReady] = useState(false);
+  const lastAdvanceAtRef = useRef(0);
   const isBoy = playerGender === "boy";
+
+  // 防止戰鬥結束當下玩家還在狂點滑鼠或空白鍵而誤跳前幾幕
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setInputReady(true);
+    }, MOUNT_INPUT_LOCK_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // 馬許倒下（step 0）：無 BGM 留一段寂靜；兄弟重逢、相擁送行（step >= 1）：重現登入樂曲
+  useEffect(() => {
+    if (step === 0) {
+      audioEngine.playBgm(null, { fadeOutMs: 700 });
+    } else {
+      audioEngine.playBgm("harpohikunezumi", { fadeInMs: 1600, fadeOutMs: 800 });
+    }
+  }, [step]);
 
   const slides: EndSlide[] = [
     {
@@ -131,6 +162,11 @@ export function MashEndCutscene({
           : DARK_MOOD_CLASSES[slide.mood];
 
   const handleNext = () => {
+    if (!inputReady) return;
+    const now = performance.now();
+    if (now - lastAdvanceAtRef.current < SLIDE_ADVANCE_COOLDOWN_MS) return;
+    lastAdvanceAtRef.current = now;
+
     audioEngine.playWoodTap();
     if (isLast) {
       audioEngine.playCompleteFanfare();
@@ -146,7 +182,11 @@ export function MashEndCutscene({
     setStep((prev) => Math.max(0, prev - 1));
   };
 
-  useCutsceneKeys({ onNext: handleNext, onPrev: handlePrev });
+  useCutsceneKeys({
+    enabled: inputReady,
+    onNext: handleNext,
+    onPrev: handlePrev,
+  });
 
   return (
     <div
@@ -165,11 +205,17 @@ export function MashEndCutscene({
           </span>
           <button
             type="button"
+            disabled={!inputReady}
             onClick={() => {
+              if (!inputReady) return;
               audioEngine.playCompleteFanfare();
               onComplete();
             }}
-            className="cursor-pointer rounded-lg border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-parchment/85 transition hover:bg-white/20"
+            className={`rounded-lg border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-parchment/85 transition ${
+              inputReady
+                ? "cursor-pointer hover:bg-white/20"
+                : "cursor-default opacity-40"
+            }`}
           >
             略過演出
           </button>
@@ -178,7 +224,9 @@ export function MashEndCutscene({
         {/* Visual Frame (16:9) */}
         <div
           onClick={handleNext}
-          className="relative aspect-[16/9] w-full shrink-0 cursor-pointer overflow-hidden bg-black"
+          className={`relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-black ${
+            inputReady ? "cursor-pointer" : "cursor-default"
+          }`}
         >
           <img
             key={slide.image}
@@ -200,49 +248,69 @@ export function MashEndCutscene({
           />
         </div>
 
-        {/* Subtitle & Action Panel */}
-        <div className="border-t border-white/10 bg-[#121722] px-5 py-4 text-parchment sm:px-7 sm:py-5">
+        {/* Unified Dark Storybook Subtitle & Action Panel */}
+        <CutsceneDialogueBox
+          accent={
+            slide.speaker === "馬許"
+              ? "crimson"
+              : slide.speaker === "馬羅" || slide.speaker === "馬羅的靈魂"
+                ? "frost"
+                : "gold"
+          }
+        >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div key={step} className="animate-fade-in-story min-w-0 flex-1">
-              <span
-                className={`inline-block rounded-full border px-3 py-0.5 text-[11px] font-bold tracking-wider ${speakerColors.badge}`}
-              >
-                {slide.speaker}
-              </span>
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`${CUTSCENE_BADGE_CLASS} ${speakerColors.badge}`}
+                >
+                  {slide.speaker}
+                </span>
+                <span className={CUTSCENE_STEP_CLASS}>
+                  {step + 1} / {slides.length}
+                </span>
+              </div>
               <p
-                className={`mt-1.5 font-serif-story text-sm font-semibold sm:text-base md:text-lg ${speakerColors.text}`}
+                className={`${CUTSCENE_LINE_CLASS} ${speakerColors.text}`}
               >
                 {slide.line}
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-parchment/75 sm:text-sm">
+              <p className={CUTSCENE_SUBLINE_CLASS}>
                 {slide.subline}
               </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2.5">
               {step > 0 && (
                 <button
                   type="button"
                   onClick={handlePrev}
-                  className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
+                  className={CUTSCENE_PREV_BTN_CLASS}
                 >
                   ‹ 上一句
                 </button>
               )}
               <button
                 type="button"
+                disabled={!inputReady}
                 onClick={handleNext}
-                className={`cursor-pointer rounded-xl px-5 py-2.5 text-sm font-bold shadow-lg transition ${
-                  isLast
-                    ? "bg-gradient-to-r from-[#f5c065] to-[#ffdf94] text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] hover:scale-105"
-                    : "border border-amber-glow/45 bg-amber-warm text-parchment hover:bg-amber-warm/90"
-                }`}
+                className={
+                  !inputReady
+                    ? "cursor-default rounded-xl border border-white/15 bg-white/10 px-6 py-3 text-sm font-bold text-parchment/50 transition sm:text-base"
+                    : isLast
+                      ? "cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffdf94] px-6 py-3 text-sm font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-base"
+                      : CUTSCENE_NEXT_BTN_CLASS
+                }
               >
-                {isLast ? "走出結界・迎向結局 →" : "繼續 (Space) ›"}
+                {!inputReady
+                  ? "演出開始中…"
+                  : isLast
+                    ? "走出結界・迎向結局 →"
+                    : "繼續 (Space) ›"}
               </button>
             </div>
           </div>
-        </div>
+        </CutsceneDialogueBox>
       </div>
     </div>
   );

@@ -1,7 +1,17 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  CUTSCENE_BADGE_CLASS,
+  CUTSCENE_LINE_CLASS,
+  CUTSCENE_NEXT_BTN_CLASS,
+  CUTSCENE_PREV_BTN_CLASS,
+  CUTSCENE_STEP_CLASS,
+  CUTSCENE_SUBLINE_CLASS,
+  CutsceneDialogueBox,
+} from "@/components/CutsceneDialogueBox";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
+import { PENDING_SCENE_BGM } from "@/lib/bgm";
 import { DARK_MOOD_CLASSES, type DialogueMood } from "@/lib/dialogueTheme";
 import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
 import { useCutsceneKeys } from "@/lib/useCutsceneKeys";
@@ -76,13 +86,43 @@ const MEMORY_SLIDES: ReadonlyArray<{
   },
 ];
 
+const MOUNT_INPUT_LOCK_MS = 1000;
+const SLIDE_ADVANCE_COOLDOWN_MS = 400;
+
 export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
   const [step, setStep] = useState(0);
+  const [inputReady, setInputReady] = useState(false);
+  const lastAdvanceAtRef = useRef(0);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setInputReady(true), MOUNT_INPUT_LOCK_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // 馬羅記憶段落 BGM：生前回憶(0-2) → 死亡真相(3-6 待選) → 終幕送行(7)
+  useEffect(() => {
+    if (step <= 2) {
+      audioEngine.playBgm("gairotounoakari", { fadeInMs: 1400, fadeOutMs: 900 });
+    } else if (step <= 6) {
+      audioEngine.playBgm(PENDING_SCENE_BGM.maroDeathTruth, { fadeOutMs: 1000 });
+    } else {
+      audioEngine.playBgm("tsukitowatashi_violin", {
+        fadeInMs: 1600,
+        fadeOutMs: 900,
+      });
+    }
+  }, [step]);
+
   const slide = MEMORY_SLIDES[step];
   if (!slide) return null;
   const isLast = step >= MEMORY_SLIDES.length - 1;
 
   const handleNext = () => {
+    if (!inputReady) return;
+    const now = performance.now();
+    if (now - lastAdvanceAtRef.current < SLIDE_ADVANCE_COOLDOWN_MS) return;
+    lastAdvanceAtRef.current = now;
+
     if (isLast) {
       audioEngine.playCompleteFanfare();
       onComplete();
@@ -98,7 +138,11 @@ export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
     setStep((prev) => Math.max(0, prev - 1));
   };
 
-  useCutsceneKeys({ onNext: handleNext, onPrev: handlePrev });
+  useCutsceneKeys({
+    enabled: inputReady,
+    onNext: handleNext,
+    onPrev: handlePrev,
+  });
 
   return (
     <div
@@ -140,31 +184,44 @@ export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
           />
         </div>
 
-        {/* Subtitle & Choice Panel */}
-        <div className="border-t border-white/10 bg-[#121722] px-5 py-4 text-parchment sm:px-7 sm:py-5">
+        {/* Unified Dark Storybook Subtitle & Choice Panel */}
+        <CutsceneDialogueBox
+          accent={
+            slide.mood === "danger" || slide.mood === "curse"
+              ? "crimson"
+              : slide.mood === "warm"
+                ? "gold"
+                : "frost"
+          }
+        >
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div key={step} className="animate-fade-in-story min-w-0 flex-1">
-              <span
-                className={`inline-block rounded-full border px-3 py-0.5 text-[11px] font-bold tracking-wider ${DARK_MOOD_CLASSES[slide.mood].badge}`}
-              >
-                {slide.speaker}（{step + 1}/{MEMORY_SLIDES.length}）
-              </span>
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`${CUTSCENE_BADGE_CLASS} ${DARK_MOOD_CLASSES[slide.mood].badge}`}
+                >
+                  {slide.speaker}
+                </span>
+                <span className={CUTSCENE_STEP_CLASS}>
+                  {step + 1} / {MEMORY_SLIDES.length}
+                </span>
+              </div>
               <p
-                className={`mt-1.5 font-serif-story text-sm font-semibold sm:text-base md:text-lg ${DARK_MOOD_CLASSES[slide.mood].text}`}
+                className={`${CUTSCENE_LINE_CLASS} ${DARK_MOOD_CLASSES[slide.mood].text}`}
               >
                 {slide.line}
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-parchment/75 sm:text-sm">
+              <p className={CUTSCENE_SUBLINE_CLASS}>
                 {slide.subline}
               </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2.5">
               {step > 0 && (
                 <button
                   type="button"
                   onClick={handlePrev}
-                  className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
+                  className={CUTSCENE_PREV_BTN_CLASS}
                 >
                   ‹ 上一句
                 </button>
@@ -172,10 +229,15 @@ export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
               {!isLast ? (
                 <button
                   type="button"
+                  disabled={!inputReady}
                   onClick={handleNext}
-                  className="cursor-pointer rounded-xl border border-amber-glow/40 bg-amber-warm/25 px-5 py-2.5 text-sm font-bold text-amber-glow transition hover:bg-amber-warm/40"
+                  className={
+                    inputReady
+                      ? CUTSCENE_NEXT_BTN_CLASS
+                      : "cursor-default rounded-xl border border-white/15 bg-white/10 px-6 py-3 text-sm font-bold text-parchment/50 transition sm:text-base"
+                  }
                 >
-                  繼續回憶 (Space) ›
+                  {inputReady ? "繼續回憶 (Space) ›" : "回憶開始中…"}
                 </button>
               ) : (
                 <button
@@ -184,14 +246,14 @@ export function MaroMemoryCutscene({ onComplete }: MaroMemoryCutsceneProps) {
                     audioEngine.playCompleteFanfare();
                     onComplete();
                   }}
-                  className="cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffdf94] px-5 py-2.5 text-xs font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-sm"
+                  className="cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffdf94] px-6 py-3 text-sm font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-base"
                 >
                   喚醒馬羅幽靈 →
                 </button>
               )}
             </div>
           </div>
-        </div>
+        </CutsceneDialogueBox>
       </div>
     </div>
   );

@@ -5,7 +5,7 @@
 
 /** 16:9 widescreen cutscene / guardian battle / wide minigame shell */
 export const CUTSCENE_16_9_SHELL_CLASS =
-  "w-full max-w-[min(96vw,calc((100dvh-11rem)*16/9))]";
+  "w-full max-w-[min(96vw,calc((100dvh-14.5rem)*16/9))]";
 
 /** 4:3 boss battle arena shell (leaves room for top HUD and bottom controls) */
 export const BATTLE_4_3_SHELL_CLASS =

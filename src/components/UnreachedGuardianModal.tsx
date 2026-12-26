@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { AreaRevealOverlay, type RevealData } from "@/components/AreaRevealOverlay";
+import {
+  CUTSCENE_BADGE_CLASS,
+  CUTSCENE_LINE_CLASS,
+  CUTSCENE_NEXT_BTN_CLASS,
+  CUTSCENE_PREV_BTN_CLASS,
+  CUTSCENE_STEP_CLASS,
+  CUTSCENE_SUBLINE_CLASS,
+  CutsceneDialogueBox,
+} from "@/components/CutsceneDialogueBox";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
@@ -275,6 +284,7 @@ export function UnreachedGuardianModal({
     null,
   );
   const [defeated, setDefeated] = useState(false);
+  const [stage3Ready, setStage3Ready] = useState(false);
   const [bossLine, setBossLine] = useState(
     "「別再往前了……山洞裡沒有春天，只會像我們一樣被凍成雪人！」",
   );
@@ -288,6 +298,37 @@ export function UnreachedGuardianModal({
   const resumePhase2Ref = useRef<(() => void) | null>(null);
 
   const phaseTransitionOpen = phaseTransitionStep !== null;
+
+  useEffect(() => {
+    if (stage !== 3) {
+      setStage3Ready(false);
+      return;
+    }
+    setStage3Ready(false);
+    const timer = window.setTimeout(() => setStage3Ready(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [stage]);
+
+  // 末至者各階段 BGM：第一階段雪人集群 → 第二階段亡靈湧現 → 第三階段萬千靈魂 → 末至者送行
+  useEffect(() => {
+    if (stage === 3) {
+      audioEngine.playBgm("hatsuyuki", { fadeInMs: 1400, fadeOutMs: 1000 });
+      return;
+    }
+    if (phaseTransitionOpen) {
+      audioEngine.playBgm("maounoshiro", { fadeInMs: 900, fadeOutMs: 700 });
+      return;
+    }
+    if (introStep !== null || stage === 1) {
+      audioEngine.playBgm("sento2", { fadeInMs: 900, fadeOutMs: 700 });
+      return;
+    }
+    if (phase2FormIdx === 0) {
+      audioEngine.playBgm("maounoshiro", { fadeInMs: 900, fadeOutMs: 700 });
+      return;
+    }
+    audioEngine.playBgm("harukanikikoeru", { fadeInMs: 900, fadeOutMs: 700 });
+  }, [introStep, phase2FormIdx, phaseTransitionOpen, stage]);
 
   useEffect(() => {
     phaseTransitionRef.current = phaseTransitionOpen;
@@ -353,7 +394,11 @@ export function UnreachedGuardianModal({
       return img;
     };
 
-    const bgCanyon = loadImg(SCENE_ASSETS.canyonNight);
+    const bgArena = loadImg(SCENE_ASSETS.unreachedArenaBg);
+    const imgClockSigil = loadImg(SCENE_ASSETS.unreachedClockSigil);
+    const imgLantern = loadImg(SCENE_ASSETS.unreachedLantern);
+    const imgIceCore = loadImg(SCENE_ASSETS.unreachedIceCore);
+    const imgWraith = loadImg(SCENE_ASSETS.unreachedWraith);
     const imgPhase1 = loadImg(SCENE_ASSETS.unreachedPhase1);
     const imgPhase2Arr = PHASE2_FORMS.map((f) => loadImg(f.src));
     const imgPlayer = loadImg(
@@ -407,6 +452,10 @@ export function UnreachedGuardianModal({
     let pointerTarget: { x: number; z: number } | null = null;
 
     let bossShake = 0;
+    let screenShake = 0;
+    let screenShakeAmp = 0;
+    let flashAlpha = 0;
+    let flashColor = "#bae6fd";
     let skillCooldown = 0.8;
     let skillBannerTimer = 0;
     let activeFormStep = 0;
@@ -416,7 +465,43 @@ export function UnreachedGuardianModal({
     const sparks: HitSpark[] = [];
     const ghosts: DashGhost[] = [];
     const wraiths: WanderingWraith[] = [];
+    const shockwaves: Array<{
+      sx: number;
+      sy: number;
+      r: number;
+      maxR: number;
+      life: number;
+      maxLife: number;
+      color: string;
+    }> = [];
+    const windStreaks = Array.from({ length: 34 }, () => ({
+      x: Math.random() * LOGICAL_W,
+      y: Math.random() * LOGICAL_H,
+      len: 40 + Math.random() * 90,
+      speed: 520 + Math.random() * 480,
+      alpha: 0.16 + Math.random() * 0.24,
+    }));
     let chessboard: ChessboardAttack | null = null;
+
+    const triggerScreenShake = (amp: number, duration: number) => {
+      screenShakeAmp = Math.max(screenShakeAmp, amp);
+      screenShake = Math.max(screenShake, duration);
+    };
+
+    const triggerFlash = (color: string, alpha: number) => {
+      flashColor = color;
+      flashAlpha = Math.max(flashAlpha, alpha);
+    };
+
+    const spawnShockwave = (
+      sx: number,
+      sy: number,
+      maxR: number,
+      color: string,
+      maxLife = 0.48,
+    ) => {
+      shockwaves.push({ sx, sy, r: 10, maxR, life: maxLife, maxLife, color });
+    };
 
     const spawnWraiths = () => {
       wraiths.length = 0;
@@ -863,12 +948,12 @@ export function UnreachedGuardianModal({
           litCount += 1;
           setNodesLit(litCount);
           const pos = project25D(beacon.x, beacon.z);
-          emitSparks(
-            pos.sx,
-            pos.sy - 20,
-            currentStage === 1 ? "#fbbf24" : "#7dd3fc",
-            16,
-          );
+          const waveColor = currentStage === 1 ? "#fde047" : "#7dd3fc";
+          emitSparks(pos.sx, pos.sy - 26, waveColor, 26);
+          spawnShockwave(pos.sx, pos.sy - 20, 175, waveColor, 0.55);
+          triggerFlash(waveColor, 0.24);
+          triggerScreenShake(7, 0.22);
+          bossShake = 0.35;
           audioEngine.playFindChime(litCount);
 
           if (litCount >= targetNodes) {
@@ -878,6 +963,8 @@ export function UnreachedGuardianModal({
               pointerDown = false;
               pointerTarget = null;
               keys.clear();
+              spawnShockwave(LOGICAL_W / 2, 220, 380, "#7dd3fc", 0.75);
+              triggerFlash("#bae6fd", 0.38);
               audioEngine.playDoorSlam();
               setPhaseTransitionStep(0);
             } else {
@@ -952,10 +1039,14 @@ export function UnreachedGuardianModal({
               w.x = Math.max(-0.82, Math.min(0.82, w.x - (dx / dist) * 0.35));
               w.z = Math.max(0.22, Math.min(0.9, w.z - (dz / dist) * 0.24));
               const wp = project25D(w.x, w.z);
-              emitSparks(wp.sx, wp.sy - 26, "#bae6fd", 12);
+              emitSparks(wp.sx, wp.sy - 34, "#bae6fd", 18);
+              spawnShockwave(wp.sx, wp.sy - 34, 88, "#7dd3fc", 0.36);
+              triggerScreenShake(4.5, 0.14);
               audioEngine.playWoodTap();
             } else if (hitDist < 0.14 && pInvuln <= 0 && dashTimer <= 0) {
               w.stunTimer = 1.25;
+              triggerScreenShake(8, 0.24);
+              triggerFlash("#ef4444", 0.26);
               damagePlayer();
             }
           }
@@ -1007,27 +1098,90 @@ export function UnreachedGuardianModal({
         g.life -= dt;
         if (g.life <= 0) ghosts.splice(i, 1);
       }
+      for (let i = shockwaves.length - 1; i >= 0; i -= 1) {
+        const sw = shockwaves[i]!;
+        sw.life -= dt;
+        const p = 1 - Math.max(0, sw.life / sw.maxLife);
+        sw.r = 10 + (sw.maxR - 10) * (1 - Math.pow(1 - p, 2));
+        if (sw.life <= 0) shockwaves.splice(i, 1);
+      }
+      if (windForce !== 0) {
+        for (const ws of windStreaks) {
+          ws.x += windForce * ws.speed * dt;
+          if (ws.x > LOGICAL_W + 100) {
+            ws.x = -ws.len - 20;
+            ws.y = Math.random() * LOGICAL_H;
+          } else if (ws.x < -ws.len - 100) {
+            ws.x = LOGICAL_W + 20;
+            ws.y = Math.random() * LOGICAL_H;
+          }
+        }
+      }
       if (bossShake > 0) bossShake = Math.max(0, bossShake - dt);
+      if (screenShake > 0) {
+        screenShake = Math.max(0, screenShake - dt);
+        if (screenShake <= 0) screenShakeAmp = 0;
+      }
+      if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.5);
 
-      ctx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+      const tSec = now * 0.001;
 
-      if (bgCanyon.complete && bgCanyon.naturalWidth > 0) {
+      ctx.save();
+      if (screenShake > 0 && screenShakeAmp > 0) {
+        ctx.translate(
+          (Math.random() - 0.5) * 2 * screenShakeAmp,
+          (Math.random() - 0.5) * 2 * screenShakeAmp,
+        );
+      }
+      ctx.clearRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
+
+      // 1. Epic Frozen Glacier Gorge Arena Background (unreached-arena-bg.avif)
+      if (bgArena.complete && bgArena.naturalWidth > 0) {
+        const pulseScale = 1.015 + Math.sin(tSec * 0.5) * 0.01;
+        const bw = LOGICAL_W * pulseScale;
+        const bh = LOGICAL_H * pulseScale;
         ctx.save();
-        ctx.filter = "brightness(0.48) contrast(1.08)";
-        ctx.drawImage(bgCanyon, 0, 0, LOGICAL_W, LOGICAL_H);
+        ctx.filter =
+          currentStage === 1
+            ? "brightness(0.84) contrast(1.06)"
+            : "brightness(0.76) contrast(1.12) saturate(1.15)";
+        ctx.drawImage(bgArena, (LOGICAL_W - bw) / 2, (LOGICAL_H - bh) / 2, bw, bh);
         ctx.restore();
       } else {
         ctx.fillStyle = "#0a0f18";
         ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
       }
 
+      // Subtle atmospheric aurora/vignette depth
+      const arenaVignette = ctx.createRadialGradient(
+        LOGICAL_W / 2,
+        240,
+        120,
+        LOGICAL_W / 2,
+        360,
+        LOGICAL_W * 0.65,
+      );
+      arenaVignette.addColorStop(
+        0,
+        currentStage === 1
+          ? "rgba(14, 30, 52, 0.14)"
+          : "rgba(18, 42, 74, 0.24)",
+      );
+      arenaVignette.addColorStop(1, "rgba(4, 9, 18, 0.58)");
+      ctx.fillStyle = arenaVignette;
+      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+      // 2. Subtle Perspective Ice Arena Floor Grid
       ctx.save();
       const farLeft = project25D(-1, 1.0);
       const farRight = project25D(1, 1.0);
       const nearLeft = project25D(-1, 0.15);
       const nearRight = project25D(1, 0.15);
 
-      ctx.fillStyle = "rgba(8, 14, 24, 0.52)";
+      const floorGrad = ctx.createLinearGradient(0, HORIZON_Y, 0, GROUND_BOTTOM);
+      floorGrad.addColorStop(0, "rgba(8, 18, 34, 0.22)");
+      floorGrad.addColorStop(1, "rgba(6, 14, 28, 0.48)");
+      ctx.fillStyle = floorGrad;
       ctx.beginPath();
       ctx.moveTo(farLeft.sx, farLeft.sy);
       ctx.lineTo(farRight.sx, farRight.sy);
@@ -1038,9 +1192,9 @@ export function UnreachedGuardianModal({
 
       ctx.strokeStyle =
         currentStage === 1
-          ? "rgba(165, 216, 243, 0.24)"
-          : "rgba(125, 211, 252, 0.3)";
-      ctx.lineWidth = 1.5;
+          ? "rgba(186, 230, 253, 0.22)"
+          : "rgba(125, 211, 252, 0.34)";
+      ctx.lineWidth = 1.4;
 
       for (let gx = -1; gx <= 1; gx += 0.5) {
         const pFar = project25D(gx, 1.0);
@@ -1060,7 +1214,7 @@ export function UnreachedGuardianModal({
       }
       ctx.restore();
 
-      // Render Stage 1 Chessboard Safe/Danger Tiles
+      // 3. Stage 1 Chessboard Safe/Danger Frozen Crack Tiles
       if (chessboard) {
         const isWarn = chessboard.warnTimer > 0;
         const progress = isWarn
@@ -1075,6 +1229,7 @@ export function UnreachedGuardianModal({
             const p2 = project25D(b.x1, b.z0);
             const p3 = project25D(b.x1, b.z1);
             const p4 = project25D(b.x0, b.z1);
+            const center = project25D((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2);
 
             ctx.save();
             ctx.beginPath();
@@ -1085,42 +1240,94 @@ export function UnreachedGuardianModal({
             ctx.closePath();
 
             if (isSafe) {
-              ctx.fillStyle = "rgba(16, 185, 129, 0.28)";
+              ctx.fillStyle = "rgba(16, 185, 129, 0.32)";
               ctx.fill();
               ctx.strokeStyle = "#6ee7b7";
-              ctx.lineWidth = 2.5;
+              ctx.shadowColor = "#34d399";
+              ctx.shadowBlur = 12;
+              ctx.lineWidth = 2.6;
               ctx.stroke();
 
-              const center = project25D((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2);
-              ctx.fillStyle = "#d1fae5";
-              ctx.font = `bold ${Math.round(11 * center.scale + 4)}px sans-serif`;
+              ctx.shadowBlur = 0;
+              ctx.fillStyle = "#ecfdf5";
+              ctx.font = `bold ${Math.round(12 * center.scale + 5)}px "Noto Serif TC", serif`;
               ctx.textAlign = "center";
-              ctx.fillText("安全", center.sx, center.sy + 4);
+              ctx.fillText("✦ 安全", center.sx, center.sy + 5);
             } else {
               ctx.fillStyle = isWarn
-                ? `rgba(239, 68, 68, ${0.14 + progress * 0.24})`
-                : "rgba(239, 68, 68, 0.56)";
+                ? `rgba(239, 68, 68, ${(0.14 + progress * 0.28).toFixed(3)})`
+                : "rgba(56, 189, 248, 0.56)";
               ctx.fill();
               ctx.strokeStyle = isWarn
-                ? "rgba(252, 165, 165, 0.55)"
-                : "#fef08a";
-              ctx.lineWidth = 1.5;
+                ? "rgba(252, 165, 165, 0.7)"
+                : "#e0f2fe";
+              ctx.lineWidth = isWarn ? 1.6 : 2.5;
               ctx.stroke();
+
+              // Active frozen ice spike eruption on danger tiles
+              if (!isWarn) {
+                const spikeH = 54 * center.scale;
+                ctx.fillStyle = "rgba(224, 242, 254, 0.9)";
+                ctx.shadowColor = "#38bdf8";
+                ctx.shadowBlur = 14;
+                ctx.beginPath();
+                ctx.moveTo(center.sx, center.sy - spikeH);
+                ctx.lineTo(center.sx + 16 * center.scale, center.sy + 4);
+                ctx.lineTo(center.sx - 16 * center.scale, center.sy + 4);
+                ctx.closePath();
+                ctx.fill();
+              }
             }
             ctx.restore();
           }
         }
       }
 
+      // 4. Giant Rotating Frozen Clockwork Sigil behind Boss (unreached-clock-sigil.avif)
+      if (imgClockSigil.complete && imgClockSigil.naturalWidth > 0) {
+        const sigilCenterX = LOGICAL_W / 2;
+        const sigilCenterY = 192;
+        const sigilSize = currentStage === 1 ? 370 : 440;
+        ctx.save();
+        ctx.translate(sigilCenterX, sigilCenterY);
+        ctx.rotate(tSec * (currentStage === 1 ? 0.14 : 0.3));
+        ctx.globalAlpha = currentStage === 1 ? 0.58 : 0.82;
+        ctx.drawImage(
+          imgClockSigil,
+          -sigilSize / 2,
+          -sigilSize / 2,
+          sigilSize,
+          sigilSize,
+        );
+        ctx.restore();
+
+        if (currentStage === 2) {
+          const innerSize = 270;
+          ctx.save();
+          ctx.translate(sigilCenterX, sigilCenterY);
+          ctx.rotate(-tSec * 0.45);
+          ctx.globalAlpha = 0.45;
+          ctx.drawImage(
+            imgClockSigil,
+            -innerSize / 2,
+            -innerSize / 2,
+            innerSize,
+            innerSize,
+          );
+          ctx.restore();
+        }
+      }
+
+      // 5. Boss Sprite (Unmelted Conglomerate / Phase 2 Soul Forms)
       const activePhase2Index = phase2Order[Math.min(activeFormStep, 2)] ?? 0;
       const bossSprite =
         currentStage === 1
           ? phase1Cutout ?? imgPhase1
           : phase2Cutouts[activePhase2Index] ?? imgPhase2Arr[activePhase2Index];
       if (bossSprite) {
-        const shakeX = bossShake > 0 ? (Math.random() - 0.5) * 14 : 0;
-        const bobY = Math.sin(now * 0.0028) * 6;
-        const drawH = 290;
+        const shakeX = bossShake > 0 ? (Math.random() - 0.5) * 16 : 0;
+        const bobY = Math.sin(now * 0.0028) * 7;
+        const drawH = currentStage === 1 ? 295 : 310;
         const aspect =
           bossSprite instanceof HTMLCanvasElement
             ? bossSprite.width / Math.max(1, bossSprite.height)
@@ -1129,19 +1336,20 @@ export function UnreachedGuardianModal({
         ctx.save();
         ctx.shadowColor =
           currentStage === 1
-            ? "rgba(165, 216, 243, 0.4)"
-            : "rgba(56, 189, 248, 0.5)";
-        ctx.shadowBlur = 24;
+            ? "rgba(186, 230, 253, 0.55)"
+            : "rgba(56, 189, 248, 0.72)";
+        ctx.shadowBlur = 28;
         ctx.drawImage(
           bossSprite,
           LOGICAL_W / 2 - drawW / 2 + shakeX,
-          45 + bobY,
+          40 + bobY,
           drawW,
           drawH,
         );
         ctx.restore();
       }
 
+      // 6. Upgraded Attack Telegraphs & Plasma/Crystal Impact VFX
       for (const h of hazards) {
         const isWarning = h.warnTimer > 0;
         const progress = isWarning ? 1 - h.warnTimer / h.warnMax : 1;
@@ -1150,19 +1358,74 @@ export function UnreachedGuardianModal({
           const radX = h.rx * center.halfW;
           const radY = h.rz * 185 * center.scale;
           ctx.save();
-          ctx.beginPath();
-          ctx.ellipse(center.sx, center.sy, radX, radY, 0, 0, Math.PI * 2);
-          ctx.fillStyle = isWarning
-            ? `rgba(239, 68, 68, ${0.14 + progress * 0.2})`
-            : h.isFrost
-              ? "rgba(56, 189, 248, 0.52)"
-              : "rgba(239, 68, 68, 0.55)";
-          ctx.fill();
-          ctx.strokeStyle = isWarning
-            ? "rgba(252, 165, 165, 0.85)"
-            : "#fef08a";
-          ctx.lineWidth = 2.5;
-          ctx.stroke();
+          if (isWarning) {
+            // Outer warning ellipse + shrinking lock-on inner ellipse
+            ctx.beginPath();
+            ctx.ellipse(center.sx, center.sy, radX, radY, 0, 0, Math.PI * 2);
+            ctx.fillStyle = h.isFrost
+              ? `rgba(56, 189, 248, ${(0.12 + progress * 0.22).toFixed(3)})`
+              : `rgba(239, 68, 68, ${(0.12 + progress * 0.24).toFixed(3)})`;
+            ctx.fill();
+            ctx.strokeStyle = h.isFrost
+              ? "rgba(186, 230, 253, 0.9)"
+              : "rgba(252, 165, 165, 0.9)";
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+
+            const innerScale = Math.max(0.15, 1 - progress * 0.85);
+            ctx.setLineDash([6, 5]);
+            ctx.beginPath();
+            ctx.ellipse(
+              center.sx,
+              center.sy,
+              radX * innerScale,
+              radY * innerScale,
+              0,
+              0,
+              Math.PI * 2,
+            );
+            ctx.strokeStyle = "#fef08a";
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+          } else {
+            // Active impact: blazing sky-pillar + shattering ice/crimson burst
+            const pillarGrad = ctx.createLinearGradient(
+              center.sx - radX * 0.85,
+              0,
+              center.sx + radX * 0.85,
+              0,
+            );
+            const edgeCol = h.isFrost
+              ? "rgba(56, 189, 248, 0)"
+              : "rgba(239, 68, 68, 0)";
+            const midCol = h.isFrost
+              ? "rgba(125, 211, 252, 0.65)"
+              : "rgba(248, 113, 113, 0.65)";
+            pillarGrad.addColorStop(0, edgeCol);
+            pillarGrad.addColorStop(0.35, midCol);
+            pillarGrad.addColorStop(0.5, "rgba(255, 255, 255, 0.92)");
+            pillarGrad.addColorStop(0.65, midCol);
+            pillarGrad.addColorStop(1, edgeCol);
+            ctx.fillStyle = pillarGrad;
+            ctx.fillRect(
+              center.sx - radX * 0.85,
+              0,
+              radX * 1.7,
+              center.sy + radY * 0.4,
+            );
+
+            ctx.beginPath();
+            ctx.ellipse(center.sx, center.sy, radX, radY, 0, 0, Math.PI * 2);
+            ctx.fillStyle = h.isFrost
+              ? "rgba(186, 230, 253, 0.62)"
+              : "rgba(254, 202, 202, 0.62)";
+            ctx.shadowColor = h.isFrost ? "#38bdf8" : "#ef4444";
+            ctx.shadowBlur = 18;
+            ctx.fill();
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+          }
           ctx.restore();
         } else {
           const p1 = project25D(h.x - h.rx, h.z - h.rz);
@@ -1176,106 +1439,139 @@ export function UnreachedGuardianModal({
           ctx.lineTo(p3.sx, p3.sy);
           ctx.lineTo(p4.sx, p4.sy);
           ctx.closePath();
-          ctx.fillStyle = isWarning
-            ? `rgba(239, 68, 68, ${0.15 + progress * 0.22})`
-            : h.kind === "beam"
-              ? "rgba(125, 211, 252, 0.62)"
-              : "rgba(239, 68, 68, 0.58)";
-          ctx.fill();
-          ctx.strokeStyle = isWarning
-            ? "rgba(252, 165, 165, 0.85)"
-            : "#ffffff";
-          ctx.lineWidth = 2;
-          ctx.stroke();
+
+          if (isWarning) {
+            ctx.fillStyle =
+              h.kind === "beam"
+                ? `rgba(56, 189, 248, ${(0.14 + progress * 0.24).toFixed(3)})`
+                : `rgba(239, 68, 68, ${(0.15 + progress * 0.26).toFixed(3)})`;
+            ctx.fill();
+            ctx.setLineDash([8, 6]);
+            ctx.strokeStyle =
+              h.kind === "beam"
+                ? "rgba(186, 230, 253, 0.9)"
+                : "rgba(252, 165, 165, 0.9)";
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+          } else {
+            ctx.shadowColor = h.kind === "beam" ? "#38bdf8" : "#ef4444";
+            ctx.shadowBlur = 22;
+            ctx.fillStyle =
+              h.kind === "beam"
+                ? "rgba(186, 230, 253, 0.78)"
+                : "rgba(254, 150, 150, 0.75)";
+            ctx.fill();
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Bright white-hot plasma center ribbon
+            const m1x = (p1.sx + p4.sx) / 2;
+            const m1y = (p1.sy + p4.sy) / 2;
+            const m2x = (p2.sx + p3.sx) / 2;
+            const m2y = (p2.sy + p3.sy) / 2;
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(m1x, m1y);
+            ctx.lineTo(m2x, m2y);
+            ctx.stroke();
+          }
           ctx.restore();
         }
       }
 
+      // 7. Gorgeous Beacon Objective: Antique Golden Lantern (Stage 1) / Frozen Ice Core (Stage 2)
       {
         const bp = project25D(beacon.x, beacon.z);
-        const pulseScale = 1 + Math.sin(beacon.pulse) * 0.14;
-        const r = 24 * bp.scale * pulseScale;
+        const bobY = Math.sin(beacon.pulse) * 6 * bp.scale;
+        const pulseScale = 1 + Math.sin(beacon.pulse) * 0.1;
+        const r = 28 * bp.scale * pulseScale;
+
         ctx.save();
+        // Ground light pool
         const grad = ctx.createRadialGradient(
           bp.sx,
-          bp.sy - 14 * bp.scale,
-          2,
+          bp.sy - 26 * bp.scale + bobY,
+          4,
           bp.sx,
-          bp.sy - 14 * bp.scale,
-          r * 1.9,
+          bp.sy - 26 * bp.scale + bobY,
+          r * 2.4,
         );
         if (currentStage === 1) {
-          grad.addColorStop(0, "rgba(253, 224, 71, 0.95)");
-          grad.addColorStop(0.5, "rgba(245, 158, 11, 0.5)");
+          grad.addColorStop(0, "rgba(254, 240, 138, 0.82)");
+          grad.addColorStop(0.45, "rgba(245, 158, 11, 0.36)");
           grad.addColorStop(1, "rgba(245, 158, 11, 0)");
         } else {
-          grad.addColorStop(0, "rgba(224, 242, 254, 0.95)");
-          grad.addColorStop(0.5, "rgba(56, 189, 248, 0.55)");
+          grad.addColorStop(0, "rgba(224, 242, 254, 0.85)");
+          grad.addColorStop(0.45, "rgba(56, 189, 248, 0.4)");
           grad.addColorStop(1, "rgba(56, 189, 248, 0)");
         }
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.arc(bp.sx, bp.sy - 14 * bp.scale, r * 1.9, 0, Math.PI * 2);
+        ctx.arc(bp.sx, bp.sy - 26 * bp.scale + bobY, r * 2.4, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = currentStage === 1 ? "#fde047" : "#bae6fd";
+        // Ground rune ring
+        ctx.strokeStyle = currentStage === 1 ? "#fde047" : "#7dd3fc";
+        ctx.shadowColor = currentStage === 1 ? "#f59e0b" : "#38bdf8";
+        ctx.shadowBlur = 12;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.ellipse(bp.sx, bp.sy, r * 1.15, r * 0.55, 0, 0, Math.PI * 2);
+        ctx.ellipse(bp.sx, bp.sy, r * 1.25, r * 0.52, 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.fillStyle = "#ffffff";
-        ctx.font = `bold ${Math.round(14 * bp.scale + 4)}px sans-serif`;
+        // Draw real transparent AVIF sprite (Lantern or Ice Core)
+        const beaconImg = currentStage === 1 ? imgLantern : imgIceCore;
+        if (beaconImg.complete && beaconImg.naturalWidth > 0) {
+          const imgSize = (currentStage === 1 ? 82 : 86) * bp.scale * pulseScale;
+          ctx.drawImage(
+            beaconImg,
+            bp.sx - imgSize / 2,
+            bp.sy - imgSize * 0.88 + bobY,
+            imgSize,
+            imgSize,
+          );
+        }
+
+        ctx.shadowColor = "rgba(0,0,0,0.9)";
+        ctx.shadowBlur = 6;
+        ctx.fillStyle = currentStage === 1 ? "#fef08a" : "#e0f2fe";
+        ctx.font = `bold ${Math.round(13 * bp.scale + 5)}px "Noto Serif TC", serif`;
         ctx.textAlign = "center";
         ctx.fillText(
           currentStage === 1 ? "✦ 旅人提燈" : "✦ 冰結心核",
           bp.sx,
-          bp.sy - 34 * bp.scale,
+          bp.sy - (currentStage === 1 ? 80 : 86) * bp.scale + bobY,
         );
         ctx.restore();
       }
 
-      // Render Stage 2 Wandering Wraiths
+      // 8. Stage 2 Wandering Traveler Wraiths (unreached-wraith.avif)
       if (currentStage === 2) {
         for (const w of wraiths) {
           const wp = project25D(w.x, w.z);
-          const floatY = Math.sin(w.phase) * 7 * wp.scale;
+          const floatY = Math.sin(w.phase) * 8 * wp.scale;
           const stunned = w.stunTimer > 0;
+          const facingLeft = px < w.x;
+
           ctx.save();
-          ctx.globalAlpha = stunned ? 0.35 : 0.88;
-          ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+          ctx.globalAlpha = stunned ? 0.34 : 0.94;
+          // Ground chill shadow
+          ctx.fillStyle = "rgba(8, 25, 45, 0.5)";
           ctx.beginPath();
-          ctx.ellipse(wp.sx, wp.sy, 17 * wp.scale, 6 * wp.scale, 0, 0, Math.PI * 2);
+          ctx.ellipse(wp.sx, wp.sy, 22 * wp.scale, 8 * wp.scale, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          const bodyGrad = ctx.createRadialGradient(
-            wp.sx,
-            wp.sy - 30 * wp.scale + floatY,
-            3,
-            wp.sx,
-            wp.sy - 30 * wp.scale + floatY,
-            26 * wp.scale,
-          );
-          bodyGrad.addColorStop(0, "rgba(224, 242, 254, 0.95)");
-          bodyGrad.addColorStop(0.55, "rgba(56, 189, 248, 0.7)");
-          bodyGrad.addColorStop(1, "rgba(14, 116, 144, 0)");
-          ctx.fillStyle = bodyGrad;
-          ctx.beginPath();
-          ctx.arc(
-            wp.sx,
-            wp.sy - 30 * wp.scale + floatY,
-            26 * wp.scale,
-            0,
-            Math.PI * 2,
-          );
-          ctx.fill();
-
-          if (!stunned) {
-            ctx.fillStyle = "#082f49";
-            ctx.beginPath();
-            ctx.arc(wp.sx - 5 * wp.scale, wp.sy - 33 * wp.scale + floatY, 2.8 * wp.scale, 0, Math.PI * 2);
-            ctx.arc(wp.sx + 5 * wp.scale, wp.sy - 33 * wp.scale + floatY, 2.8 * wp.scale, 0, Math.PI * 2);
-            ctx.fill();
+          if (imgWraith.complete && imgWraith.naturalWidth > 0) {
+            const wSize = 98 * wp.scale;
+            ctx.translate(wp.sx, wp.sy - wSize * 0.54 + floatY);
+            if (!facingLeft) {
+              ctx.scale(-1, 1);
+            }
+            ctx.shadowColor = stunned ? "#fde047" : "#38bdf8";
+            ctx.shadowBlur = stunned ? 18 : 14;
+            ctx.drawImage(imgWraith, -wSize / 2, -wSize / 2, wSize, wSize);
           }
           ctx.restore();
         }
@@ -1336,16 +1632,58 @@ export function UnreachedGuardianModal({
         }
       }
 
-      for (const s of sparks) {
+      // 9. Expanding Shockwaves, Glowing Sparks, Blizzard Wind Streaks & Impact Flash
+      for (const sw of shockwaves) {
+        const p = Math.max(0, sw.life / sw.maxLife);
         ctx.save();
-        ctx.globalAlpha = Math.max(0, s.life / s.maxLife);
-        ctx.fillStyle = s.color;
+        ctx.globalAlpha = p * 0.85;
+        ctx.strokeStyle = sw.color;
+        ctx.shadowColor = sw.color;
+        ctx.shadowBlur = 16;
+        ctx.lineWidth = 4 * p + 1;
         ctx.beginPath();
-        ctx.arc(s.sx, s.sy, 4, 0, Math.PI * 2);
+        ctx.arc(sw.sx, sw.sy, sw.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const s of sparks) {
+        const p = Math.max(0, s.life / s.maxLife);
+        ctx.save();
+        ctx.globalAlpha = p;
+        ctx.fillStyle = s.color;
+        ctx.shadowColor = s.color;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(s.sx, s.sy, 4.2 * (0.45 + p * 0.55), 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
+      if (windForce !== 0) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(224, 242, 254, 0.7)";
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        for (const ws of windStreaks) {
+          ctx.globalAlpha = ws.alpha;
+          ctx.beginPath();
+          ctx.moveTo(ws.x, ws.y);
+          ctx.lineTo(ws.x + windForce * ws.len, ws.y + 8);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (flashAlpha > 0) {
+        ctx.save();
+        ctx.globalAlpha = flashAlpha;
+        ctx.fillStyle = flashColor;
+        ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
+        ctx.restore();
+      }
+
+      ctx.restore();
       rafId = requestAnimationFrame(loop);
     };
 
@@ -1463,7 +1801,7 @@ export function UnreachedGuardianModal({
   });
 
   useCutsceneKeys({
-    enabled: !currentIntroSlide && stage === 3,
+    enabled: !currentIntroSlide && stage === 3 && stage3Ready,
     onNext: onPass,
   });
 
@@ -1475,9 +1813,10 @@ export function UnreachedGuardianModal({
       className="fixed inset-0 z-[65] flex items-center justify-center bg-[#070b12]/92 p-2 backdrop-blur-sm sm:p-3"
     >
       <div
-        key={currentIntroSlide?.shake ? `quake-${introStep}` : "dialog"}
         className={`relative flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-frost/35 bg-[#0e141f] shadow-[0_28px_90px_rgba(0,0,0,0.85)] ${
-          currentIntroSlide?.shake ? "animate-[dialogue-jolt_460ms_ease-out_2]" : ""
+          currentIntroSlide?.shake || currentTransition?.shake
+            ? "animate-[dialogue-jolt_460ms_ease-out_2]"
+            : ""
         }`}
       >
         {reveal && (
@@ -1490,16 +1829,20 @@ export function UnreachedGuardianModal({
             <span className="rounded-full bg-frost/20 px-2.5 py-0.5 text-xs font-bold text-[#a5d8f3]">
               {currentIntroSlide
                 ? `戰前演出 ${(introStep ?? 0) + 1} / ${PRE_BATTLE_SLIDES.length}`
-                : `階段 ${stage} / 3`}
+                : currentTransition
+                  ? `階段轉換 ${(phaseTransitionStep ?? 0) + 1} / ${transitionDialogues.length}`
+                  : `階段 ${stage} / 3`}
             </span>
             <span className="font-serif-story text-sm font-bold tracking-wider sm:text-base">
               {currentIntroSlide
                 ? currentIntroSlide.badge
-                : stage === 1
-                  ? "未至者・雪人聚合體"
-                  : stage === 2
-                    ? currentPhase2Form.title
-                    : "未至者・千燈送行"}
+                : currentTransition
+                  ? currentTransition.speaker
+                  : stage === 1
+                    ? "未至者・雪人聚合體"
+                    : stage === 2
+                      ? currentPhase2Form.title
+                      : "未至者・千燈送行"}
             </span>
           </div>
 
@@ -1515,6 +1858,16 @@ export function UnreachedGuardianModal({
               >
                 略過演出
               </button>
+              <button
+                type="button"
+                onClick={onRetreat}
+                className="cursor-pointer rounded-lg border border-white/20 bg-white/10 px-3 py-1 text-xs font-semibold text-parchment/85 transition hover:bg-white/20"
+              >
+                退回峽谷
+              </button>
+            </div>
+          ) : currentTransition ? (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onRetreat}
@@ -1561,21 +1914,23 @@ export function UnreachedGuardianModal({
         {currentIntroSlide ? (
           <div
             onClick={advanceIntro}
-            className="relative flex aspect-[16/9] w-full cursor-pointer items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_50%_40%,#1d293b,#0a0f18_78%)]"
+            className="relative aspect-[16/9] w-full shrink-0 cursor-pointer overflow-hidden bg-[radial-gradient(circle_at_50%_40%,#1d293b,#0a0f18_78%)]"
           >
-            <img
-              key={`intro-img-${introStep}`}
-              src={currentIntroSlide.image}
-              alt={currentIntroSlide.badge}
-              draggable={false}
-              className={
-                currentIntroSlide.isMonster
-                  ? "animate-fade-in-story relative z-10 max-h-[86%] w-auto object-contain drop-shadow-[0_0_38px_rgba(110,148,170,0.55)]"
-                  : `animate-fade-in-story h-full w-full object-cover ${
-                      currentIntroSlide.shake ? "scale-105 brightness-90" : ""
-                    }`
-              }
-            />
+            <div className="absolute inset-0 z-10 flex items-center justify-center">
+              <img
+                key={`intro-img-${introStep}`}
+                src={currentIntroSlide.image}
+                alt={currentIntroSlide.badge}
+                draggable={false}
+                className={
+                  currentIntroSlide.isMonster
+                    ? "animate-fade-in-story h-[86%] w-auto object-contain drop-shadow-[0_0_38px_rgba(110,148,170,0.55)]"
+                    : `animate-fade-in-story size-full object-cover ${
+                        currentIntroSlide.shake ? "scale-105 brightness-90" : ""
+                      }`
+                }
+              />
+            </div>
             <SnowfallOverlay flakeCount={currentIntroSlide.shake ? 85 : 50} className="z-10" />
             <div
               aria-hidden="true"
@@ -1583,7 +1938,7 @@ export function UnreachedGuardianModal({
             />
           </div>
         ) : stage < 3 ? (
-          <div className="relative aspect-[16/9] w-full overflow-hidden bg-black">
+          <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-black">
             <canvas
               ref={canvasRef}
               className="block size-full touch-none"
@@ -1591,90 +1946,56 @@ export function UnreachedGuardianModal({
             <SnowfallOverlay flakeCount={45} className="z-10" />
 
             {activeSkillLabel && !currentTransition && !defeated && (
-              <div className="animate-fade-in-story pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-full border border-sky-300/45 bg-[#091220]/85 px-4 py-1 text-xs font-bold tracking-widest text-[#bae6fd] shadow-lg backdrop-blur-sm">
+              <div className="animate-fade-in-story pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 rounded-full border-2 border-sky-300/60 bg-[#091220]/90 px-5 py-1.5 text-sm font-bold tracking-widest text-[#bae6fd] shadow-xl backdrop-blur-sm sm:text-base">
                 ✦ {activeSkillLabel}
               </div>
             )}
 
-            {/* Phase 1 -> Phase 2 Transition Dialogue Box (BossBattleModal Style) */}
+            {/* Phase 1 -> Phase 2 Cinematic Stage Backdrop (dialogue renders in unified bottom CutsceneDialogueBox) */}
             {currentTransition && (
               <div
                 onClick={advanceTransition}
-                className="animate-fade-in-story absolute inset-0 z-30 flex cursor-pointer flex-col justify-end overflow-hidden bg-[#060910]/80 backdrop-blur-[2px]"
+                className="animate-fade-in-story absolute inset-0 z-30 flex cursor-pointer items-center justify-center overflow-hidden bg-[#060910]"
               >
-                <div className="pointer-events-none relative flex flex-1 items-center justify-center px-4 pt-4">
-                  <img
-                    key={`trans-sprite-${phaseTransitionStep}`}
-                    src={currentTransition.sprite}
-                    alt={currentTransition.speaker}
-                    draggable={false}
-                    className={`animate-fade-in-story max-h-[36dvh] w-auto object-contain transition-all duration-500 sm:max-h-[42dvh] ${
-                      currentTransition.tone === "dark"
-                        ? "scale-105 drop-shadow-[0_0_32px_rgba(125,211,252,0.55)]"
-                        : "rounded-2xl drop-shadow-[0_0_28px_rgba(245,192,101,0.45)]"
-                    }`}
-                  />
-                </div>
-
+                <img
+                  src={SCENE_ASSETS.unreachedArenaBg}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className="pointer-events-none absolute inset-0 size-full scale-105 object-cover opacity-40 brightness-50"
+                />
                 <div
-                  onClick={(e) => e.stopPropagation()}
-                  className={`relative z-20 mx-auto mb-4 w-[calc(100%-2rem)] max-w-3xl cursor-default rounded-2xl border border-[#e7cfa3]/35 bg-[#120e14]/92 p-4 shadow-[0_12px_40px_rgba(0,0,0,0.8)] backdrop-blur-md sm:mb-6 sm:p-5 ${
-                    currentTransition.shake
-                      ? "border-sky-400/70 animate-[dialogue-jolt_360ms_ease-out]"
-                      : ""
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 ${
+                    currentTransition.tone === "dark"
+                      ? "bg-[radial-gradient(circle_at_center,rgba(14,116,144,0.28)_0%,rgba(5,9,16,0.9)_78%)]"
+                      : "bg-[radial-gradient(circle_at_center,rgba(245,192,101,0.22)_0%,rgba(5,9,16,0.88)_78%)]"
                   }`}
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <span
-                      className={`rounded-full border px-3 py-0.5 text-xs font-bold tracking-wider ${
-                        currentTransition.tone === "dark"
-                          ? "border-[#7dd3fc]/55 bg-[#0c4a6e]/65 text-[#bae6fd]"
-                          : "border-amber-glow/45 bg-amber-glow/15 text-amber-glow"
-                      }`}
-                    >
-                      {currentTransition.speaker}
-                    </span>
-                    <span className="font-mono text-[11px] text-white/45">
-                      {(phaseTransitionStep ?? 0) + 1} / {transitionDialogues.length}
-                    </span>
-                  </div>
-
-                  <p
-                    className={`min-h-[3.25rem] font-serif-story text-base leading-relaxed sm:text-lg ${
-                      currentTransition.tone === "dark"
-                        ? "font-semibold text-[#e0f2fe]"
-                        : "text-parchment"
-                    }`}
-                  >
-                    {currentTransition.text}
-                  </p>
-
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-[11px] text-parchment/55">
-                      安撫 {STAGE2_NODES} 顆「冰結心核」即可平息未至者的悲鳴
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {(phaseTransitionStep ?? 0) > 0 && (
-                        <button
-                          type="button"
-                          onClick={prevTransition}
-                          className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
-                        >
-                          ‹ 上一句
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={advanceTransition}
-                        className="cursor-pointer rounded-xl bg-amber-warm px-5 py-2 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
-                      >
-                        {(phaseTransitionStep ?? 0) >= transitionDialogues.length - 1
-                          ? "迎戰第二階段 →"
-                          : "繼續 (Space) ›"}
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                />
+                <img
+                  src={SCENE_ASSETS.unreachedClockSigil}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  style={{ animationDuration: "24s" }}
+                  className="pointer-events-none absolute size-[72%] animate-spin object-contain opacity-65"
+                />
+                <SnowfallOverlay flakeCount={55} className="z-10" />
+                <img
+                  key={`trans-sprite-${phaseTransitionStep}`}
+                  src={currentTransition.sprite}
+                  alt={currentTransition.speaker}
+                  draggable={false}
+                  className={`animate-fade-in-story relative z-10 max-h-[82%] w-auto object-contain transition-all duration-500 ${
+                    currentTransition.tone === "dark"
+                      ? "drop-shadow-[0_0_38px_rgba(125,211,252,0.6)]"
+                      : "rounded-2xl drop-shadow-[0_0_32px_rgba(245,192,101,0.5)]"
+                  }`}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-20 bg-[linear-gradient(to_top,rgba(6,9,16,0.88)_0%,transparent_42%)]"
+                />
               </div>
             )}
 
@@ -1710,35 +2031,45 @@ export function UnreachedGuardianModal({
           </div>
         ) : (
           /* Stage 3: Pure Story Cutscene (Lantern Farewell) */
-          <div className="relative flex aspect-[16/9] w-full items-center justify-center overflow-hidden bg-[#0a0f18]">
+          <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-[#0a0f18]">
             <SnowfallOverlay flakeCount={28} className="z-10" />
             <img
               src={SCENE_ASSETS.unreachedPhase3}
               alt="千燈送行"
               draggable={false}
-              className="animate-fade-in-story relative z-10 h-full w-full object-cover"
+              className="animate-fade-in-story absolute inset-0 z-10 size-full object-cover"
             />
           </div>
         )}
 
-        {/* Bottom Dialogue / Controls Bar */}
-        <div className="border-t border-white/10 bg-[#131924] px-5 py-3.5 text-parchment sm:px-7">
-          {currentIntroSlide ? (
-            <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
+        {/* Unified Bottom Panel: CutsceneDialogueBox for Story Cutscenes, Compact Strip for Active Combat */}
+        {currentIntroSlide ? (
+          <CutsceneDialogueBox accent="frost">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
               <div key={`intro-text-${introStep}`} className="animate-fade-in-story min-w-0 flex-1">
-                <p className="font-serif-story text-sm font-semibold text-[#e0f2fe] sm:text-base">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={`${CUTSCENE_BADGE_CLASS} border-[#7dd3fc]/55 bg-[#0c4a6e]/75 text-[#bae6fd]`}
+                  >
+                    {currentIntroSlide.badge}
+                  </span>
+                  <span className={CUTSCENE_STEP_CLASS}>
+                    {(introStep ?? 0) + 1} / {PRE_BATTLE_SLIDES.length}
+                  </span>
+                </div>
+                <p className={`${CUTSCENE_LINE_CLASS} text-[#e0f2fe]`}>
                   {currentIntroSlide.line}
                 </p>
-                <p className="mt-1 text-xs text-parchment/75">
+                <p className={CUTSCENE_SUBLINE_CLASS}>
                   {currentIntroSlide.subline}
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2.5">
                 {(introStep ?? 0) > 0 && (
                   <button
                     type="button"
                     onClick={prevIntro}
-                    className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-parchment/85 transition hover:bg-white/20"
+                    className={CUTSCENE_PREV_BTN_CLASS}
                   >
                     ‹ 上一句
                   </button>
@@ -1746,7 +2077,7 @@ export function UnreachedGuardianModal({
                 <button
                   type="button"
                   onClick={advanceIntro}
-                  className="cursor-pointer rounded-xl bg-amber-warm px-6 py-2.5 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
+                  className={CUTSCENE_NEXT_BTN_CLASS}
                 >
                   {(introStep ?? 0) >= PRE_BATTLE_SLIDES.length - 1
                     ? "迎戰不融者 →"
@@ -1754,29 +2085,98 @@ export function UnreachedGuardianModal({
                 </button>
               </div>
             </div>
-          ) : stage < 3 ? (
-            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-              <div>
-                <p className="font-serif-story text-sm font-semibold text-[#e0f2fe]">
+          </CutsceneDialogueBox>
+        ) : currentTransition ? (
+          <CutsceneDialogueBox
+            accent={currentTransition.tone === "dark" ? "frost" : "gold"}
+          >
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div
+                key={`trans-text-${phaseTransitionStep}`}
+                className="animate-fade-in-story min-w-0 flex-1"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={`${CUTSCENE_BADGE_CLASS} ${
+                      currentTransition.tone === "dark"
+                        ? "border-[#7dd3fc]/55 bg-[#0c4a6e]/75 text-[#bae6fd]"
+                        : "border-amber-glow/50 bg-amber-glow/15 text-amber-glow"
+                    }`}
+                  >
+                    {currentTransition.speaker}
+                  </span>
+                  <span className={CUTSCENE_STEP_CLASS}>
+                    {(phaseTransitionStep ?? 0) + 1} / {transitionDialogues.length}
+                  </span>
+                </div>
+                <p
+                  className={`${CUTSCENE_LINE_CLASS} ${
+                    currentTransition.tone === "dark"
+                      ? "text-[#e0f2fe]"
+                      : "text-parchment"
+                  }`}
+                >
+                  {currentTransition.text}
+                </p>
+                <p className={CUTSCENE_SUBLINE_CLASS}>
+                  安撫 {STAGE2_NODES} 顆「冰結心核」即可平息未至者的悲鳴。
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2.5">
+                {(phaseTransitionStep ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={prevTransition}
+                    className={CUTSCENE_PREV_BTN_CLASS}
+                  >
+                    ‹ 上一句
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={advanceTransition}
+                  className={CUTSCENE_NEXT_BTN_CLASS}
+                >
+                  {(phaseTransitionStep ?? 0) >= transitionDialogues.length - 1
+                    ? "迎戰第二階段 →"
+                    : "繼續 (Space) ›"}
+                </button>
+              </div>
+            </div>
+          </CutsceneDialogueBox>
+        ) : stage < 3 ? (
+          <div className="w-full shrink-0 border-t border-white/10 bg-[#0b1320] px-5 py-3 text-parchment sm:px-7">
+            <div className="flex flex-col justify-between gap-1.5 sm:flex-row sm:items-center">
+              <div className="min-w-0">
+                <p className="font-serif-story text-sm font-semibold text-[#e0f2fe] sm:text-base">
                   {bossLine}
                 </p>
-                <p className="mt-0.5 text-[11px] text-parchment/70">
+                <p className="mt-0.5 text-xs text-parchment/72 sm:text-sm">
                   {stage === 1
                     ? `操作：WASD / 方向鍵或滑鼠移動，Space / Shift 衝刺。凍裂棋盤出現時請站進綠色「安全」方格，並點亮 ${STAGE1_NODES} 盞旅人提燈！`
                     : `操作：WASD / 方向鍵或滑鼠移動，用 Space / Shift 衝刺穿過「徘徊怨靈」可暫時驅散牠們，同時安撫 ${STAGE2_NODES} 顆冰結心核！`}
                 </p>
               </div>
             </div>
-          ) : (
-            <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-              <div className="space-y-1.5">
-                <p className="font-serif-story text-sm font-semibold text-amber-glow sm:text-base">
+          </div>
+        ) : (
+          <CutsceneDialogueBox accent="gold">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div className="animate-fade-in-story min-w-0 flex-1 space-y-1.5">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={`${CUTSCENE_BADGE_CLASS} border-amber-glow/50 bg-amber-warm/25 text-amber-glow`}
+                  >
+                    送行者・千燈引路
+                  </span>
+                </div>
+                <p className={`${CUTSCENE_LINE_CLASS} text-amber-glow`}>
                   「我們早就回不去了……名字被風雪抹掉，連家鄉春天的模樣都快想不起來了。」
                 </p>
-                <p className="font-serif-story text-xs font-medium text-[#e0f2fe] sm:text-sm">
+                <p className="font-serif-story text-base font-medium leading-relaxed text-[#e0f2fe] sm:text-lg lg:text-xl">
                   「可你的提燈還亮著啊……帶著我們再也走不到的明天，替這些停在冬天裡的人，把那扇門推開吧。」
                 </p>
-                <p className="text-xs leading-relaxed text-parchment/75">
+                <p className={CUTSCENE_SUBLINE_CLASS}>
                   {isBoy
                     ? "無數雙凍得發青的手一起托起將熄的提燈，在雪谷兩側排成微弱卻倔強的光廊——那是他們用最後一絲溫度，替你照亮的路。"
                     : "無數雙透明的手在風雪裡輕輕拂過你的格紋圍巾，將殘存的餘溫留給了你——那些再也等不到春天的人，正靜靜目送你走向盡頭。"}
@@ -1784,14 +2184,22 @@ export function UnreachedGuardianModal({
               </div>
               <button
                 type="button"
-                onClick={onPass}
-                className="shrink-0 cursor-pointer rounded-xl bg-amber-warm px-6 py-2.5 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90"
+                disabled={!stage3Ready}
+                onClick={() => {
+                  if (!stage3Ready) return;
+                  onPass();
+                }}
+                className={`shrink-0 rounded-xl px-6 py-3 text-sm font-bold shadow-lg transition sm:text-base ${
+                  stage3Ready
+                    ? "cursor-pointer bg-gradient-to-r from-[#f5c065] to-[#ffdf94] text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] hover:scale-105"
+                    : "cursor-default border border-white/15 bg-white/10 text-parchment/50"
+                }`}
               >
-                背負千燈遺願，前往石門 →
+                {stage3Ready ? "背負千燈遺願，前往石門 →" : "……"}
               </button>
             </div>
-          )}
-        </div>
+          </CutsceneDialogueBox>
+        )}
       </div>
     </div>
   );

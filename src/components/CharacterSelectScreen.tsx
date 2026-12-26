@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CompactVolumeBar } from "@/components/AudioControl";
 import { SparkleIcon } from "@/components/Icons";
 import { SnowfallOverlay } from "@/components/SnowfallOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
@@ -6,6 +7,10 @@ import type { PlayerGender } from "@/types";
 
 interface CharacterSelectScreenProps {
   initialGender: PlayerGender;
+  muted: boolean;
+  bgmVolume: number;
+  onToggleMute: () => void;
+  onChangeBgmVolume: (next: number) => void;
   onBack: () => void;
   onConfirm: (gender: PlayerGender) => void;
 }
@@ -37,6 +42,10 @@ const CHARACTER_PROFILES: Record<
 
 export function CharacterSelectScreen({
   initialGender,
+  muted,
+  bgmVolume,
+  onToggleMute,
+  onChangeBgmVolume,
   onBack,
   onConfirm,
 }: CharacterSelectScreenProps) {
@@ -70,9 +79,15 @@ export function CharacterSelectScreen({
         </button>
 
         <div className="flex items-center gap-2">
-          <span className="hidden rounded-full border border-parchment/20 bg-bark/60 px-3 py-1 text-xs font-medium text-parchment/90 backdrop-blur-sm sm:inline-flex">
+          <span className="hidden rounded-full border border-parchment/20 bg-bark/60 px-3 py-1 text-xs font-medium text-parchment/90 backdrop-blur-sm md:inline-flex">
             ✦ 請選擇你的旅人形象（將影響後續劇情與結局）
           </span>
+          <CompactVolumeBar
+            muted={muted}
+            bgmVolume={bgmVolume}
+            onToggleMute={onToggleMute}
+            onChangeBgmVolume={onChangeBgmVolume}
+          />
         </div>
       </div>
 

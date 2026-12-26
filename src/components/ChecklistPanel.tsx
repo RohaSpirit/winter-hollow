@@ -6,6 +6,12 @@ import {
   VolumeOnIcon,
 } from "@/components/Icons";
 import {
+  getPrimaryTabMeta,
+  SCENE_LABELS,
+  SceneJournalTab,
+  type SceneJournalState,
+} from "@/components/SceneJournalTab";
+import {
   EASTER_EGGS,
   HIDDEN_ITEMS,
   ITEM_HOLD_HINTS,
@@ -13,12 +19,13 @@ import {
   SECRET_EGGS,
   TRUTH_CLUES,
 } from "@/data/sceneData";
-import type { ClueId, GameMode, HiddenItem } from "@/types";
+import type { ClueId, GameMode, HiddenItem, SceneId } from "@/types";
 
 export type ScrollTab = "items" | "eggs" | "truth";
 
 interface ChecklistPanelProps {
   activeTab: ScrollTab;
+  sceneJournal: SceneJournalState;
   foundItemIds: ReadonlySet<string>;
   discoveredEggIds: ReadonlySet<string>;
   discoveredSecretIds: ReadonlySet<string>;
@@ -34,6 +41,11 @@ interface ChecklistPanelProps {
   onSelectItem: (item: HiddenItem) => void;
   onToggleHoldItem: (item: HiddenItem) => void;
   onRequestHintForItem: (item: HiddenItem) => void;
+  onNavigateScene: (scene: SceneId) => void;
+  onReturnHollow: () => void;
+  onToggleFishing: (active: boolean) => void;
+  onShowJournalNote: (title: string, text: string, tone?: "hint" | "egg") => void;
+  onOpenBossBattle: () => void;
   onTriggerTrueEnding: () => void;
   onTestMaroBattle?: () => void;
   onChangeVolume: (next: number) => void;
@@ -50,6 +62,7 @@ const EGG_CLUES: Record<string, string> = {
 
 export function ChecklistPanel({
   activeTab,
+  sceneJournal,
   foundItemIds,
   discoveredEggIds,
   discoveredSecretIds,
@@ -65,12 +78,20 @@ export function ChecklistPanel({
   onSelectItem,
   onToggleHoldItem,
   onRequestHintForItem,
+  onNavigateScene,
+  onReturnHollow,
+  onToggleFishing,
+  onShowJournalNote,
+  onOpenBossBattle,
   onTriggerTrueEnding,
   onTestMaroBattle,
   onChangeVolume,
 }: ChecklistPanelProps) {
   const foundCount = foundItemIds.size;
   const totalItems = HIDDEN_ITEMS.length;
+  const isHollow = sceneJournal.activeScene === "hollow";
+  const primaryTab = getPrimaryTabMeta(sceneJournal, foundCount, totalItems);
+  const sceneLabel = SCENE_LABELS[sceneJournal.activeScene];
 
   const selectedItem =
     HIDDEN_ITEMS.find((item) => item.id === selectedItemId) ??
@@ -218,26 +239,41 @@ export function ChecklistPanel({
         className={
           compactDrawer
             ? "flex min-h-0 flex-1 flex-col gap-2.5 font-(--font-serif-story)"
-            : "absolute inset-x-[20.5%] top-[20.5%] bottom-[14%] z-10 flex flex-col gap-2 overflow-hidden px-0.5 font-(--font-serif-story)"
+            : "absolute inset-x-[20.8%] top-[21.5%] bottom-[14.8%] z-10 flex flex-col gap-2 overflow-hidden px-1 font-(--font-serif-story)"
         }
       >
+        {/* Current location header pill */}
+        <div
+          key={sceneJournal.activeScene}
+          className="animate-fade-in-story flex shrink-0 items-center justify-between gap-1.5 border-b border-dashed border-bark/20 pb-1.5"
+        >
+          <span className="truncate text-sm font-bold tracking-wider text-bark xl:text-[15px] 2xl:text-base">
+            ✦ {sceneLabel}
+          </span>
+          {!isHollow && (
+            <span className="shrink-0 rounded-full bg-amber-glow/22 px-2.5 py-0.5 text-xs font-semibold text-bark-soft">
+              區域手札
+            </span>
+          )}
+        </div>
+
         {/* Three-page storybook index tab switcher */}
         <div className="grid shrink-0 grid-cols-3 border-b border-bark/20">
           <button
             type="button"
             onClick={() => onChangeTab("items")}
-            className={`cursor-pointer border-b-2 px-1 py-1.5 text-[11px] font-bold tracking-wide transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-xs ${
+            className={`cursor-pointer border-b-2 px-1 py-2 text-xs font-bold tracking-wide transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-sm 2xl:text-[15px] ${
               activeTab === "items"
                 ? "border-amber-warm bg-[#fbf5e4]/45 text-bark"
                 : "border-transparent text-bark-soft/80 hover:text-bark"
             }`}
           >
-            尋寶 ({foundCount}/{totalItems})
+            {primaryTab.label} ({primaryTab.count}/{primaryTab.total})
           </button>
           <button
             type="button"
             onClick={() => onChangeTab("eggs")}
-            className={`cursor-pointer border-b-2 px-1 py-1.5 text-[11px] font-bold tracking-wide transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-xs ${
+            className={`cursor-pointer border-b-2 px-1 py-2 text-xs font-bold tracking-wide transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-sm 2xl:text-[15px] ${
               activeTab === "eggs"
                 ? "border-amber-warm bg-[#fbf5e4]/45 text-bark"
                 : "border-transparent text-bark-soft/80 hover:text-bark"
@@ -248,7 +284,7 @@ export function ChecklistPanel({
           <button
             type="button"
             onClick={() => onChangeTab("truth")}
-            className={`cursor-pointer border-b-2 px-1 py-1.5 text-[11px] font-bold tracking-wide transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-xs ${
+            className={`cursor-pointer border-b-2 px-1 py-2 text-xs font-bold tracking-wide transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-sm 2xl:text-[15px] ${
               activeTab === "truth"
                 ? "border-toadstool bg-[#fbf5e4]/45 text-toadstool"
                 : "border-transparent text-bark-soft/80 hover:text-toadstool"
@@ -258,10 +294,47 @@ export function ChecklistPanel({
           </button>
         </div>
 
-        {activeTab === "items" ? (
+        {activeTab === "items" && !isHollow ? (
+          <div
+            key={`journal-${sceneJournal.activeScene}`}
+            className="animate-fade-in-story flex min-h-0 flex-1 flex-col gap-2"
+          >
+            {heldItem &&
+              !(
+                sceneJournal.activeScene === "forest" &&
+                heldItem.id === "flower-frame"
+              ) && (
+                <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-amber-warm/70 bg-amber-glow/22 px-2 py-1">
+                  <span className="truncate text-[11px] font-medium text-bark">
+                    手持「{heldItem.name}」
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onToggleHoldItem(heldItem)}
+                    className="shrink-0 cursor-pointer rounded border border-bark/25 bg-[#fbf5e4]/85 px-2 py-0.5 text-[10px] font-semibold text-bark transition hover:bg-white"
+                  >
+                    放下
+                  </button>
+                </div>
+              )}
+            <SceneJournalTab
+              journal={sceneJournal}
+              foundItemIds={foundItemIds}
+              unlockedClueIds={unlockedClueIds}
+              heldItemId={heldItemId}
+              onToggleHoldItem={onToggleHoldItem}
+              onNavigateScene={onNavigateScene}
+              onReturnHollow={onReturnHollow}
+              onToggleFishing={onToggleFishing}
+              onShowJournalNote={onShowJournalNote}
+              onOpenBossBattle={onOpenBossBattle}
+              onStartMaroTrial={onTestMaroBattle}
+            />
+          </div>
+        ) : activeTab === "items" ? (
           <>
             {/* Subtitle */}
-            <p className="shrink-0 line-clamp-2 text-xs leading-relaxed text-bark-soft xl:text-[13px]">
+            <p className="shrink-0 line-clamp-2 text-[13px] leading-relaxed text-bark-soft xl:text-sm 2xl:text-[15px]">
               {gameMode === "targeted" && targetItemId
                 ? `點名尋寶中：請先找出「${HIDDEN_ITEMS.find((i) => i.id === targetItemId)?.name ?? ""}」`
                 : selectedItem
@@ -273,41 +346,41 @@ export function ChecklistPanel({
 
             {/* Selected found item hold/use bar OR unfound item clue bar */}
             {heldItem ? (
-              <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-amber-warm/70 bg-amber-glow/22 px-2.5 py-1.5">
-                <span className="line-clamp-2 text-[11px] font-medium leading-snug text-bark xl:text-xs">
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-amber-warm/70 bg-amber-glow/22 px-3 py-2">
+                <span className="line-clamp-2 text-xs font-medium leading-snug text-bark xl:text-sm">
                   手持「{heldItem.name}」：
                   {ITEM_HOLD_HINTS[heldItem.id] ?? "點擊場景物件試著互動吧！"}
                 </span>
                 <button
                   type="button"
                   onClick={() => onToggleHoldItem(heldItem)}
-                  className="shrink-0 cursor-pointer rounded border border-bark/25 bg-[#fbf5e4]/85 px-2 py-0.5 text-[11px] font-semibold text-bark transition hover:bg-white"
+                  className="shrink-0 cursor-pointer rounded border border-bark/25 bg-[#fbf5e4]/85 px-2.5 py-1 text-xs font-semibold text-bark transition hover:bg-white"
                 >
                   放下
                 </button>
               </div>
             ) : selectedItem && foundItemIds.has(selectedItem.id) ? (
-              <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-pine/35 bg-pine/10 px-2.5 py-1.5">
-                <span className="truncate text-xs font-medium text-pine xl:text-[13px]">
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-pine/35 bg-pine/10 px-3 py-2">
+                <span className="truncate text-[13px] font-semibold text-pine xl:text-sm">
                   已收齊：{selectedItem.name}
                 </span>
                 <button
                   type="button"
                   onClick={() => onToggleHoldItem(selectedItem)}
-                  className="shrink-0 cursor-pointer rounded border border-pine/40 bg-[#fbf5e4]/85 px-2.5 py-0.5 text-xs font-semibold text-pine transition hover:bg-amber-glow/35 hover:text-bark"
+                  className="shrink-0 cursor-pointer rounded border border-pine/40 bg-[#fbf5e4]/85 px-3 py-1 text-xs font-semibold text-pine transition hover:bg-amber-glow/35 hover:text-bark xl:text-[13px]"
                 >
                   手持使用
                 </button>
               </div>
             ) : selectedItem && !foundItemIds.has(selectedItem.id) ? (
-              <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-dashed border-amber-warm/45 bg-amber-glow/14 px-2.5 py-1.5">
-                <span className="truncate text-xs font-medium text-bark-soft xl:text-[13px]">
+              <div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-dashed border-amber-warm/45 bg-amber-glow/14 px-3 py-2">
+                <span className="truncate text-[13px] font-medium text-bark-soft xl:text-sm">
                   提示：{selectedItem.name}
                 </span>
                 <button
                   type="button"
                   onClick={() => onRequestHintForItem(selectedItem)}
-                  className="shrink-0 cursor-pointer rounded border border-bark/25 bg-[#fbf5e4]/65 px-2.5 py-0.5 text-xs font-semibold text-bark transition hover:bg-amber-glow/35"
+                  className="shrink-0 cursor-pointer rounded border border-bark/25 bg-[#fbf5e4]/65 px-3 py-1 text-xs font-semibold text-bark transition hover:bg-amber-glow/35 xl:text-[13px]"
                 >
                   標示
                 </button>
@@ -315,7 +388,7 @@ export function ChecklistPanel({
             ) : null}
 
             {/* 12-item 2-column checklist with vintage square checkboxes */}
-            <ul className="scrollbar-parchment grid min-h-0 flex-1 content-start grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+            <ul className="scrollbar-parchment grid min-h-0 flex-1 content-start grid-cols-2 gap-2 overflow-y-auto pr-0.5">
               {HIDDEN_ITEMS.map((item) => {
                 const isFound = foundItemIds.has(item.id);
                 const isTarget = gameMode === "targeted" && targetItemId === item.id;
@@ -328,7 +401,7 @@ export function ChecklistPanel({
                       type="button"
                       disabled={isMasked}
                       onClick={() => onSelectItem(item)}
-                      className={`flex w-full items-center gap-1.5 rounded-md border px-1.5 py-1.5 text-left text-xs transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-[13px] ${
+                      className={`flex w-full items-center gap-2 rounded-md border px-2 py-2 text-left text-[13px] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-[15px] 2xl:text-base ${
                         isHeld
                           ? "cursor-pointer border-amber-warm bg-amber-glow/30 text-bark ring-1 ring-amber-warm"
                           : isFound
@@ -341,16 +414,16 @@ export function ChecklistPanel({
                       }`}
                     >
                       <span
-                        className={`flex size-4 shrink-0 items-center justify-center rounded-[3px] border ${
+                        className={`flex size-4.5 shrink-0 items-center justify-center rounded-[3px] border xl:size-5 ${
                           isFound
                             ? "border-pine bg-pine text-parchment"
                             : "border-bark/40 bg-[#fffdf7]/60"
                         }`}
                       >
-                        {isFound && <CheckStampIcon className="size-3" />}
+                        {isFound && <CheckStampIcon className="size-3.5" />}
                       </span>
                       <span
-                        className={`truncate font-medium ${isFound ? "line-through opacity-80" : ""}`}
+                        className={`truncate font-semibold ${isFound ? "line-through opacity-80" : ""}`}
                       >
                         {isMasked ? "？？？" : item.name}
                       </span>
@@ -362,30 +435,34 @@ export function ChecklistPanel({
           </>
         ) : activeTab === "eggs" ? (
           /* Page 2: Easter Egg Statistics & Guide */
-          <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-            <p className="flex shrink-0 items-start gap-1.5 text-xs leading-snug text-bark-soft xl:text-[13px]">
-              <SparkleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-warm" />
-              <span>點點樹洞裡的提燈、蠟燭與小動物，還有隱藏奇遇等你發掘！</span>
+          <div className="flex min-h-0 flex-1 flex-col gap-2">
+            <p className="flex shrink-0 items-start gap-1.5 text-[13px] leading-snug text-bark-soft xl:text-sm">
+              <SparkleIcon className="mt-0.5 size-4 shrink-0 text-amber-warm" />
+              <span>
+                {isHollow
+                  ? "點點樹洞裡的提燈、蠟燭與小動物，還有隱藏奇遇等你發掘！"
+                  : "此頁為樹洞內互動彩蛋紀錄，隨時可回樹洞補收！"}
+              </span>
             </p>
 
-            <ul className="scrollbar-parchment grid min-h-0 flex-1 content-start grid-cols-1 gap-1.5 overflow-y-auto pr-1 pb-2 [mask-image:linear-gradient(to_bottom,black_92%,transparent_100%)]">
+            <ul className="scrollbar-parchment grid min-h-0 flex-1 content-start grid-cols-1 gap-2 overflow-y-auto pr-1 pb-2 [mask-image:linear-gradient(to_bottom,black_92%,transparent_100%)]">
               {EASTER_EGGS.map((egg) => {
                 const found = discoveredEggIds.has(egg.id);
                 return (
                   <li
                     key={egg.id}
-                    className={`rounded-md border px-2.5 py-1.5 transition ${
+                    className={`rounded-md border px-3 py-2 transition ${
                       found
                         ? "border-amber-warm/40 bg-amber-glow/14"
                         : "border-bark/16 bg-[#fbf5e4]/30"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-xs font-bold text-bark xl:text-[13px]">
+                      <span className="text-[13px] font-bold text-bark xl:text-[15px]">
                         {found ? egg.name : "？？？"}
                       </span>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-none ${
+                        className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-none ${
                           found
                             ? "border-pine/25 bg-pine/12 text-pine"
                             : "border-bark/15 bg-bark/5 text-bark-soft"
@@ -394,7 +471,7 @@ export function ChecklistPanel({
                         {found ? "已發現" : "未探索"}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11.5px] leading-snug text-bark-soft xl:text-xs">
+                    <p className="mt-1 text-xs leading-relaxed text-bark-soft xl:text-[13.5px]">
                       {found
                         ? (egg.lines[0] ?? "")
                         : `線索：${EGG_CLUES[egg.id] ?? "在樹洞裡仔細找找"}`}
@@ -408,18 +485,18 @@ export function ChecklistPanel({
                 return (
                   <li
                     key={secret.id}
-                    className={`rounded-md border px-2.5 py-1.5 transition ${
+                    className={`rounded-md border px-3 py-2 transition ${
                       found
                         ? "border-toadstool/35 bg-toadstool/8"
                         : "border-dashed border-bark/20 bg-[#fbf5e4]/25"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-xs font-bold text-bark xl:text-[13px]">
+                      <span className="text-[13px] font-bold text-bark xl:text-[15px]">
                         {found ? `★ ${secret.name}` : "★ 隱藏奇遇"}
                       </span>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-none ${
+                        className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-none ${
                           found
                             ? "border-toadstool/30 bg-toadstool/12 text-toadstool"
                             : "border-bark/15 bg-bark/5 text-bark-soft"
@@ -428,7 +505,7 @@ export function ChecklistPanel({
                         {found ? "已解鎖" : "未解鎖"}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11.5px] leading-snug text-bark-soft xl:text-xs">
+                    <p className="mt-1 text-xs leading-relaxed text-bark-soft xl:text-[13.5px]">
                       {found ? secret.discoveredText : `線索：${secret.clue}`}
                     </p>
                   </li>
@@ -438,18 +515,18 @@ export function ChecklistPanel({
           </div>
         ) : (
           /* Page 3: Core Dark Narrative Truth Clues */
-          <div className="flex min-h-0 flex-1 flex-col gap-1.5">
-            <p className="shrink-0 text-xs leading-snug text-bark-soft xl:text-[13px]">
+          <div className="flex min-h-0 flex-1 flex-col gap-2">
+            <p className="shrink-0 text-[13px] leading-snug text-bark-soft xl:text-sm">
               使用尋獲的道具與場景互動，拼湊這座樹洞從未說出口的真相。
             </p>
 
-            <ul className="scrollbar-parchment grid min-h-0 flex-1 content-start grid-cols-1 gap-1.5 overflow-y-auto pr-1 pb-2 [mask-image:linear-gradient(to_bottom,black_92%,transparent_100%)]">
+            <ul className="scrollbar-parchment grid min-h-0 flex-1 content-start grid-cols-1 gap-2 overflow-y-auto pr-1 pb-2 [mask-image:linear-gradient(to_bottom,black_92%,transparent_100%)]">
               {TRUTH_CLUES.map((clue) => {
                 const unlocked = unlockedClueIds.has(clue.id);
                 return (
                   <li
                     key={clue.id}
-                    className={`rounded-md border px-2.5 py-1.5 transition ${
+                    className={`rounded-md border px-3 py-2 transition ${
                       unlocked
                         ? "border-toadstool/45 bg-toadstool/10"
                         : "border-dashed border-bark/20 bg-[#fbf5e4]/30"
@@ -457,14 +534,14 @@ export function ChecklistPanel({
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span
-                        className={`text-xs font-bold xl:text-[13px] ${
+                        className={`text-[13px] font-bold xl:text-[15px] ${
                           unlocked ? "text-toadstool" : "text-bark"
                         }`}
                       >
                         {unlocked ? clue.title : "？？？"}
                       </span>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-none ${
+                        className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-none ${
                           unlocked
                             ? "border-toadstool/35 bg-toadstool/15 text-toadstool"
                             : "border-bark/15 bg-bark/5 text-bark-soft"
@@ -473,7 +550,7 @@ export function ChecklistPanel({
                         {unlocked ? "已揭露" : "未解"}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11.5px] leading-snug text-bark-soft xl:text-xs">
+                    <p className="mt-1 text-xs leading-relaxed text-bark-soft xl:text-[13.5px]">
                       {unlocked ? clue.revealedText : `線索：${clue.hint}`}
                     </p>
                   </li>
@@ -485,7 +562,7 @@ export function ChecklistPanel({
               <button
                 type="button"
                 onClick={onTriggerTrueEnding}
-                className="cursor-pointer rounded-lg border border-toadstool bg-toadstool px-3 py-2 text-xs font-bold text-parchment shadow transition hover:bg-toadstool/90"
+                className="cursor-pointer rounded-lg border border-toadstool bg-toadstool px-3 py-2.5 text-xs font-bold text-parchment shadow transition hover:bg-toadstool/90 xl:text-sm"
               >
                 {unlockedClueIds.size >= TRUTH_CLUES.length
                   ? "揭穿真相・進入法陣山洞"
@@ -495,7 +572,7 @@ export function ChecklistPanel({
                 <button
                   type="button"
                   onClick={onTestMaroBattle}
-                  className="cursor-pointer rounded-lg border border-[#456C91]/55 bg-[#456C91]/18 px-3 py-1.5 text-xs font-bold text-[#2b4a69] transition hover:bg-[#456C91]/28"
+                  className="cursor-pointer rounded-lg border border-[#456C91]/55 bg-[#456C91]/18 px-3 py-2 text-xs font-bold text-[#2b4a69] transition hover:bg-[#456C91]/28 xl:text-sm"
                 >
                   試玩馬羅線（靈魂共鳴＋8 幕回憶）
                 </button>
@@ -505,33 +582,46 @@ export function ChecklistPanel({
         )}
 
         {/* Footer volume control inside parchment bottom */}
-        <div className="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-bark/20 pt-1.5">
-          <div className="flex items-center gap-1.5 text-xs font-medium text-bark-soft xl:text-[13px]">
+        <div className="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-dashed border-bark/20 pt-2">
+          <div className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-bark-soft xl:text-sm">
             {muted || volume === 0 ? (
-              <VolumeOffIcon className="size-4 text-bark-soft" />
+              <VolumeOffIcon className="size-4.5 text-bark-soft" />
             ) : (
-              <VolumeOnIcon className="size-4 text-bark" />
+              <VolumeOnIcon className="size-4.5 text-bark" />
             )}
-            <span>音量調節</span>
+            <span>音量</span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => onChangeVolume(Math.max(0, volume - 0.15))}
+              onClick={() => onChangeVolume(Math.max(0, volume - 0.1))}
               aria-label="降低音量"
-              className="flex size-6 cursor-pointer items-center justify-center rounded border border-bark/25 bg-[#fbf5e4]/55 text-sm font-bold text-bark transition hover:bg-amber-glow/30"
+              className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border border-bark/25 bg-[#fbf5e4]/65 text-sm font-bold text-bark transition hover:bg-amber-glow/30 xl:size-7"
             >
               -
             </button>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={muted ? 0 : Math.round(volume * 100)}
+              aria-label="整體音量"
+              onChange={(e) => onChangeVolume(Number(e.target.value) / 100)}
+              className="h-2 w-full max-w-[140px] cursor-pointer accent-[#b9772e]"
+            />
             <button
               type="button"
-              onClick={() => onChangeVolume(Math.min(1, volume + 0.15))}
+              onClick={() => onChangeVolume(Math.min(1, volume + 0.1))}
               aria-label="提高音量"
-              className="flex size-6 cursor-pointer items-center justify-center rounded border border-bark/25 bg-[#fbf5e4]/55 text-sm font-bold text-bark transition hover:bg-amber-glow/30"
+              className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border border-bark/25 bg-[#fbf5e4]/65 text-sm font-bold text-bark transition hover:bg-amber-glow/30 xl:size-7"
             >
               +
             </button>
+            <span className="w-10 shrink-0 text-right font-mono text-xs font-semibold tabular-nums text-bark-soft xl:text-[13px]">
+              {muted ? 0 : Math.round(volume * 100)}%
+            </span>
           </div>
         </div>
       </div>

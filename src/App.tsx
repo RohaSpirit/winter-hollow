@@ -4,6 +4,7 @@ import {
   SCENE_REVEAL_INFO,
   type RevealData,
 } from "@/components/AreaRevealOverlay";
+import { CompactVolumeBar } from "@/components/AudioControl";
 import { BossBattleModal } from "@/components/BossBattleModal";
 import { CaveGateCutscene } from "@/components/CaveGateCutscene";
 import { CaveKlotskiModal } from "@/components/CaveKlotskiModal";
@@ -40,6 +41,11 @@ import {
   WindSnowIcon,
 } from "@/components/Icons";
 import { SceneStage, type LayerPulseTarget } from "@/components/SceneStage";
+import {
+  getPrimaryTabMeta,
+  SCENE_LABELS,
+  type SceneJournalState,
+} from "@/components/SceneJournalTab";
 import { StoryScroll } from "@/components/StoryScroll";
 import {
   EASTER_EGGS,
@@ -51,6 +57,7 @@ import {
 } from "@/data/sceneData";
 import { CRITICAL_HOLLOW_ASSETS, preloadAssets } from "@/lib/assetPreloader";
 import { audioEngine } from "@/lib/audio";
+import { PENDING_SCENE_BGM } from "@/lib/bgm";
 import {
   loadLoopMemory,
   loadPlayerGender,
@@ -60,6 +67,7 @@ import {
 } from "@/lib/loopMemory";
 import type {
   AppScreen,
+  BaitKind,
   BurstEvent,
   ClueId,
   EasterEgg,
@@ -76,10 +84,24 @@ import type {
   SecretEggId,
   SnowMode,
   TimeOfDay,
+  WormDigSpot,
 } from "@/types";
 
 const BEST_TIME_KEY = "winter-hollow:best-seconds";
 const SECRET_EGGS_KEY = "winter-hollow:secret-eggs";
+const VOLUME_STORAGE_KEY = "winter-hollow:volume";
+const BGM_VOLUME_STORAGE_KEY = "winter-hollow:bgm-volume";
+
+function loadStoredNumber(key: string, fallback: number): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = Number.parseFloat(raw);
+    return Number.isFinite(parsed) ? Math.min(1, Math.max(0, parsed)) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 const FOREGROUND_ITEM_IDS = new Set([
   "grain-sacks",
@@ -180,6 +202,7 @@ export function App() {
   const [showChecklist, setShowChecklist] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [scrollTab, setScrollTab] = useState<ScrollTab>("items");
+  const [showAudioPanel, setShowAudioPanel] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [scrollCollapsed, setScrollCollapsed] = useState(false);
 
@@ -192,7 +215,12 @@ export function App() {
   });
 
   const [muted, setMuted] = useState(false);
-  const [volume, setVolume] = useState(0.75);
+  const [volume, setVolume] = useState(() =>
+    loadStoredNumber(VOLUME_STORAGE_KEY, 0.75),
+  );
+  const [bgmVolume, setBgmVolume] = useState(() =>
+    loadStoredNumber(BGM_VOLUME_STORAGE_KEY, 0.75),
+  );
   const [ambienceOn, setAmbienceOn] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [bestSeconds, setBestSeconds] = useState<number | null>(() =>
@@ -235,6 +263,20 @@ export function App() {
   const [caughtFishingIds, setCaughtFishingIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const [normalWorms, setNormalWorms] = useState(0);
+  const [goldenWorms, setGoldenWorms] = useState(0);
+  const [selectedBait, setSelectedBait] = useState<BaitKind>("normal");
+  const [digSpotCooldowns, setDigSpotCooldowns] = useState<
+    Record<string, number>
+  >({});
+  const [lastDigFeedback, setLastDigFeedback] = useState<{
+    id: number;
+    spotId: string;
+    bait: BaitKind;
+  } | null>(null);
+  const [inspectedHotspotIds, setInspectedHotspotIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [loopMemory, setLoopMemory] = useState(() => loadLoopMemory());
 
   const [speech, setSpeech] = useState<FloatingSpeech | null>(null);
@@ -261,6 +303,9 @@ export function App() {
   const snowmanClicksRef = useRef<number>(0);
   const elfCheerTimerRef = useRef<number | null>(null);
   const cycleSecondsRef = useRef<number>(0);
+  const nonGoldenDigStreakRef = useRef<number>(0);
+  const digFeedbackTimerRef = useRef<number | null>(null);
+  const digCooldownTimersRef = useRef<Record<string, number>>({});
 
   const triggerElfCheer = useCallback((durationMs = 1500) => {
     setElfCheering(true);
@@ -280,12 +325,171 @@ export function App() {
   const targetItemId = targetItem?.id ?? null;
 
   useEffect(() => {
+    audioEngine.setVolume(volume);
+  }, [volume]);
+
+  useEffect(() => {
+    audioEngine.setBgmVolume(bgmVolume);
+  }, [bgmVolume]);
+
+  useEffect(() => {
     if (screen !== "playing" || isComplete) return;
     const id = window.setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
   }, [screen, isComplete]);
+
+  // Centralized BGM controller following docs/冬日樹洞探險_BGM配置總表.md
+  useEffect(() => {
+    // Sub-phase modals own their own internal BGM transitions while mounted
+    if (
+      showBossBattle ||
+      showUnreachedGuardian ||
+      showMaroBattle ||
+      showMaroMemory ||
+      showMashEndCutscene
+    ) {
+      return;
+    }
+
+    if (screen === "title" || screen === "character-select") {
+      // 登入畫面 → 選角畫面延續同一首不重播
+      audioEngine.playBgm("harpohikunezumi", { fadeInMs: 1200, fadeOutMs: 900 });
+      return;
+    }
+
+    if (screen === "intro") {
+      // 雪地甦醒・馬許伸手：無 BGM，改由風雪聲隨意識恢復增強
+      audioEngine.playBgm(null, { fadeOutMs: 1200 });
+      return;
+    }
+
+    // Endings & post-boss epilogue modals
+    if (showPostBossChoice) {
+      audioEngine.playBgm("harpohikunezumi", { fadeInMs: 1200, fadeOutMs: 900 });
+      return;
+    }
+    if (showFinalQuoteInterlude) {
+      audioEngine.playBgm(PENDING_SCENE_BGM.finalQuote, { fadeOutMs: 1400 });
+      return;
+    }
+    if (showMaroEnding) {
+      audioEngine.playBgm("tsukitowatashi_violin", {
+        fadeInMs: 1600,
+        fadeOutMs: 1000,
+      });
+      return;
+    }
+    if (showGoodEnding) {
+      audioEngine.playBgm(PENDING_SCENE_BGM.goodEnding, { fadeOutMs: 1200 });
+      return;
+    }
+    if (showDarkEnding) {
+      audioEngine.playBgm(PENDING_SCENE_BGM.darkEnding, { fadeOutMs: 1200 });
+      return;
+    }
+    if (corpsesEndingReason !== null) {
+      audioEngine.playBgm(null, { fadeOutMs: 1000 });
+      return;
+    }
+
+    // Cave entrance gate / puzzle before altar
+    if (showCaveGateCutscene || showCaveKlotski) {
+      audioEngine.playBgm(PENDING_SCENE_BGM.cave, { fadeOutMs: 1000 });
+      return;
+    }
+
+    // 小木屋・血腥場景（30 次觸發腐爛馬許、血月異樣、夜晚怪門事件）：停頓約 3 秒先聽滴血聲再進少女霊
+    const isHollowBloodScene =
+      showDarkModal ||
+      doorMonsterOpen ||
+      showDoorStruggle ||
+      showChaseGame ||
+      (activeScene === "hollow" &&
+        atmosphere.timeOfDay === "night" &&
+        speech?.tone === "dark");
+
+    if (isHollowBloodScene) {
+      audioEngine.playBgm("shoujorei", {
+        fadeOutMs: 500,
+        delayMs: 3000,
+        fadeInMs: 1400,
+        bloodDripBeforeStart: true,
+      });
+      return;
+    }
+
+    // Main world scenes
+    if (activeScene === "hollow") {
+      if (atmosphere.timeOfDay === "night") {
+        audioEngine.playBgm("yuubenohoshi", { fadeInMs: 1300, fadeOutMs: 1000 });
+      } else {
+        audioEngine.playBgm("kouchanojikan", { fadeInMs: 1300, fadeOutMs: 1000 });
+      }
+      return;
+    }
+
+    if (activeScene === "forest") {
+      audioEngine.playBgm("yukiusaginokakekko", {
+        fadeInMs: 1100,
+        fadeOutMs: 900,
+      });
+      return;
+    }
+
+    if (activeScene === "crossroads") {
+      audioEngine.playBgm("fjordnosundakaze", {
+        fadeInMs: 1200,
+        fadeOutMs: 900,
+      });
+      return;
+    }
+
+    if (activeScene === "lake") {
+      audioEngine.playBgm("hatsuyuki", { fadeInMs: 1400, fadeOutMs: 1000 });
+      return;
+    }
+
+    if (activeScene === "grave") {
+      audioEngine.playBgm(PENDING_SCENE_BGM.grave, { fadeOutMs: 1100 });
+      return;
+    }
+
+    if (activeScene === "canyon") {
+      audioEngine.playBgm("fuyunoyonoarashi", {
+        fadeInMs: 1200,
+        fadeOutMs: 900,
+      });
+      return;
+    }
+
+    if (activeScene === "cave") {
+      audioEngine.playBgm(PENDING_SCENE_BGM.cave, { fadeOutMs: 1100 });
+    }
+  }, [
+    activeScene,
+    atmosphere.timeOfDay,
+    corpsesEndingReason,
+    doorMonsterOpen,
+    screen,
+    showBossBattle,
+    showCaveGateCutscene,
+    showCaveKlotski,
+    showChaseGame,
+    showDarkEnding,
+    showDarkModal,
+    showDoorStruggle,
+    showFinalQuoteInterlude,
+    showGoodEnding,
+    showMaroBattle,
+    showMaroEnding,
+    showMaroMemory,
+    showMashEndCutscene,
+    showPostBossChoice,
+    showUnreachedGuardian,
+    speech?.tone,
+  ]);
 
   const showScrollSpeech = useCallback(
     (next: Omit<FloatingSpeech, "id">) => {
@@ -840,6 +1044,15 @@ export function App() {
         next.add(activeScene);
         return next;
       });
+      if (activeScene !== "hollow") {
+        setScrollTab((prev) => (prev === "eggs" ? "items" : prev));
+      }
+      // Refresh digging spots whenever moving to another scene
+      for (const timerId of Object.values(digCooldownTimersRef.current)) {
+        window.clearTimeout(timerId);
+      }
+      digCooldownTimersRef.current = {};
+      setDigSpotCooldowns({});
       triggerAreaReveal(activeScene);
     }
   }, [screen, activeScene, triggerAreaReveal]);
@@ -914,6 +1127,14 @@ export function App() {
           text: "靜謐的林間空地上立著一座沒有刻名的石碑。",
           tone: "egg",
         });
+      } else if (scene === "hollow") {
+        showScrollSpeech({
+          x: 35.5,
+          y: 43,
+          title: "回到樹洞小屋",
+          text: "你推門走回暖呼呼的樹洞小屋裡。",
+          tone: "egg",
+        });
       }
     },
     [
@@ -924,6 +1145,84 @@ export function App() {
       unreachedCleared,
     ],
   );
+
+  const markHotspotInspected = useCallback((hotspotId: string) => {
+    setInspectedHotspotIds((prev) => {
+      if (prev.has(hotspotId)) return prev;
+      const next = new Set(prev);
+      next.add(hotspotId);
+      return next;
+    });
+  }, []);
+
+  const handleDigWormSpot = useCallback(
+    (spot: WormDigSpot) => {
+      if (digSpotCooldowns[spot.id]) return;
+
+      // Gentle pity: guarantee a golden worm after 6 normal digs in a row
+      const isGolden =
+        nonGoldenDigStreakRef.current >= 6 || Math.random() < spot.goldenChance;
+      const bait: BaitKind = isGolden ? "golden" : "normal";
+
+      if (isGolden) {
+        nonGoldenDigStreakRef.current = 0;
+        setGoldenWorms((prev) => prev + 1);
+        audioEngine.playFindChime(3);
+        triggerBurst(spot.x, spot.y, "combo");
+        showScrollSpeech({
+          x: spot.x,
+          y: spot.y,
+          title: "★ 挖到黃金蚯蚓！",
+          text: `你在「${spot.name}」翻出了一條閃耀金光的稀有黃金蚯蚓！帶去冬湖掛上它釣魚，必定能釣起「虹彩幻冬魚」或「冰晶雪花鑰匙」！`,
+          tone: "find",
+        });
+      } else {
+        nonGoldenDigStreakRef.current += 1;
+        setNormalWorms((prev) => prev + 1);
+        audioEngine.playDoorPush();
+        triggerBurst(spot.x, spot.y, "egg");
+        showScrollSpeech({
+          x: spot.x,
+          y: spot.y,
+          title: "挖到普通蚯蚓",
+          text: `你在「${spot.name}」挖到 1 條普通蚯蚓，可以帶去冬湖冰釣當魚餌。`,
+          tone: "egg",
+        });
+      }
+
+      const feedbackId = Date.now() + Math.random();
+      setLastDigFeedback({ id: feedbackId, spotId: spot.id, bait });
+      if (digFeedbackTimerRef.current !== null) {
+        window.clearTimeout(digFeedbackTimerRef.current);
+      }
+      digFeedbackTimerRef.current = window.setTimeout(() => {
+        setLastDigFeedback((curr) => (curr?.id === feedbackId ? null : curr));
+      }, 1800);
+
+      setDigSpotCooldowns((prev) => ({ ...prev, [spot.id]: 1 }));
+      if (digCooldownTimersRef.current[spot.id] !== undefined) {
+        window.clearTimeout(digCooldownTimersRef.current[spot.id]);
+      }
+      digCooldownTimersRef.current[spot.id] = window.setTimeout(() => {
+        delete digCooldownTimersRef.current[spot.id];
+        setDigSpotCooldowns((prev) => {
+          if (!prev[spot.id]) return prev;
+          const next = { ...prev };
+          delete next[spot.id];
+          return next;
+        });
+      }, 10_000);
+    },
+    [digSpotCooldowns, showScrollSpeech, triggerBurst],
+  );
+
+  const handleConsumeBait = useCallback((bait: BaitKind) => {
+    if (bait === "golden") {
+      setGoldenWorms((prev) => Math.max(0, prev - 1));
+    } else {
+      setNormalWorms((prev) => Math.max(0, prev - 1));
+    }
+  }, []);
 
   const handleTriggerForestHotspot = useCallback(
     (hotspot: ForestHotspot) => {
@@ -937,6 +1236,8 @@ export function App() {
         handleNavigateScene("crossroads");
         return;
       }
+
+      markHotspotInspected(hotspot.id);
 
       if (hotspot.id === "frozen-creek" && heldItemId === "flower-frame") {
         setHeldItemId(null);
@@ -969,6 +1270,7 @@ export function App() {
       handleNavigateScene,
       handleReturnHollow,
       heldItemId,
+      markHotspotInspected,
       showScrollSpeech,
       triggerBurst,
       unlockTruthClue,
@@ -1016,9 +1318,12 @@ export function App() {
       }
 
       if (scene === "cave" && hotspot.id === "cave-altar") {
+        markHotspotInspected(hotspot.id);
         setShowBossBattle(true);
         return;
       }
+
+      markHotspotInspected(hotspot.id);
 
       let text = isNight ? hotspot.nightText : hotspot.dayText;
       if (
@@ -1123,6 +1428,15 @@ export function App() {
         title = "冬湖・提示";
         if (hasSnowKey) {
           text = "你已經釣到「冰晶雪花鑰匙」了！可以回到三岔路口前往「無名者之墓」。";
+        } else if (!hasGraveHint && normalWorms + goldenWorms <= 0) {
+          text =
+            "目前身上沒有釣魚用的魚餌……先到「無名者之墓」探索並和裡頭的小幽靈對話看看吧！";
+        } else if (normalWorms + goldenWorms <= 0) {
+          text =
+            "目前沒有蚯蚓當魚餌！請先退回「雪林三岔路」或「門外雪林」，點擊泥土堆用鏟子挖點蚯蚓（挖到黃金蚯蚓還必出稀有目標喔）。";
+        } else if (goldenWorms > 0) {
+          text =
+            "你身上有稀有的「黃金蚯蚓」！拿起釣竿後在右上角切換使用黃金蚯蚓，必定能釣起虹彩幻冬魚或冰晶雪花鑰匙！";
         } else if (maroFedFish) {
           text = "點擊湖邊的釣竿開始釣魚，試著從結冰的湖水中釣出特別的「冰晶雪花鑰匙」。";
         } else if (caughtFishingIds.has("special-rainbow-fish")) {
@@ -1192,11 +1506,16 @@ export function App() {
   }, [
     activeScene,
     canyonUnlocked,
+    caughtFishingIds,
     foundItemIds,
     gameMode,
+    goldenWorms,
     graveSoulRevealed,
+    hasGraveHint,
     hasSnowKey,
     maroAwakened,
+    maroFedFish,
+    normalWorms,
     selectedItemId,
     showScrollSpeech,
     targetItem,
@@ -1208,15 +1527,30 @@ export function App() {
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
       const next = !prev;
+      if (!next) {
+        if (volume === 0) {
+          setVolume(0.75);
+          audioEngine.setVolume(0.75);
+        }
+        if (bgmVolume === 0) {
+          setBgmVolume(0.75);
+          audioEngine.setBgmVolume(0.75);
+        }
+      }
       audioEngine.setMuted(next);
       return next;
     });
-  }, []);
+  }, [bgmVolume, volume]);
 
   const handleChangeVolume = useCallback(
     (nextVolume: number) => {
       const clamped = Math.min(1, Math.max(0, Number(nextVolume.toFixed(2))));
       setVolume(clamped);
+      try {
+        window.localStorage.setItem(VOLUME_STORAGE_KEY, String(clamped));
+      } catch {
+        // ignore storage quota errors
+      }
       if (clamped > 0 && muted) {
         setMuted(false);
         audioEngine.setMuted(false);
@@ -1225,9 +1559,32 @@ export function App() {
         audioEngine.setMuted(true);
       }
       audioEngine.setVolume(clamped);
-      audioEngine.playWoodTap();
     },
     [muted],
+  );
+
+  const handleChangeBgmVolume = useCallback(
+    (nextBgmVolume: number) => {
+      const clamped = Math.min(1, Math.max(0, Number(nextBgmVolume.toFixed(2))));
+      setBgmVolume(clamped);
+      try {
+        window.localStorage.setItem(BGM_VOLUME_STORAGE_KEY, String(clamped));
+      } catch {
+        // ignore storage quota errors
+      }
+      if (clamped > 0) {
+        if (muted) {
+          setMuted(false);
+          audioEngine.setMuted(false);
+        }
+        if (volume === 0) {
+          setVolume(0.75);
+          audioEngine.setVolume(0.75);
+        }
+      }
+      audioEngine.setBgmVolume(clamped);
+    },
+    [muted, volume],
   );
 
   const handleToggleAmbience = useCallback(() => {
@@ -1346,6 +1703,17 @@ export function App() {
       setMaroAwakened(false);
       setMaroTrialCleared(false);
       setCaughtFishingIds(new Set());
+      setNormalWorms(0);
+      setGoldenWorms(0);
+      setSelectedBait("normal");
+      setDigSpotCooldowns({});
+      setLastDigFeedback(null);
+      nonGoldenDigStreakRef.current = 0;
+      for (const timerId of Object.values(digCooldownTimersRef.current)) {
+        window.clearTimeout(timerId);
+      }
+      digCooldownTimersRef.current = {};
+      setInspectedHotspotIds(new Set());
       setActiveScene("hollow");
       setDoorOpen(false);
       setDoorKnocking(false);
@@ -1427,7 +1795,9 @@ export function App() {
     return (
       <TitleScreen
         muted={muted}
+        bgmVolume={bgmVolume}
         onToggleMute={handleToggleMute}
+        onChangeBgmVolume={handleChangeBgmVolume}
         onStartNewJourney={() => {
           audioEngine.playHintPing();
           if (!muted) {
@@ -1444,6 +1814,10 @@ export function App() {
     return (
       <CharacterSelectScreen
         initialGender={playerGender}
+        muted={muted}
+        bgmVolume={bgmVolume}
+        onToggleMute={handleToggleMute}
+        onChangeBgmVolume={handleChangeBgmVolume}
         onBack={() => setScreen("title")}
         onConfirm={(gender) => {
           audioEngine.playFindChime(1);
@@ -1460,6 +1834,10 @@ export function App() {
     return (
       <WakeUpIntroOverlay
         gender={playerGender}
+        muted={muted}
+        bgmVolume={bgmVolume}
+        onToggleMute={handleToggleMute}
+        onChangeBgmVolume={handleChangeBgmVolume}
         onComplete={() => {
           audioEngine.playWoodTap();
           handleEnterHollowFromOpening();
@@ -1467,6 +1845,44 @@ export function App() {
       />
     );
   }
+
+  const sceneJournal: SceneJournalState = {
+    activeScene,
+    visitedScenes,
+    inspectedHotspotIds,
+    canyonUnlocked,
+    caughtFishingIds,
+    fishingMode,
+    hasGraveHint,
+    normalWorms,
+    goldenWorms,
+    graveInspectCount,
+    graveSoulRevealed,
+    maroFedFish,
+    hasSnowKey,
+    maroAwakened,
+    maroTrialCleared,
+    unreachedCleared,
+    caveKlotskiSolved,
+    caveShattered,
+    loopCount: loopMemory.loopCount,
+    lastDeathSeconds: loopMemory.lastDeathSeconds,
+  };
+
+  const hudProgress = getPrimaryTabMeta(
+    sceneJournal,
+    foundItemIds.size,
+    HIDDEN_ITEMS.length,
+  );
+
+  const handleShowJournalNote = (
+    title: string,
+    text: string,
+    tone: "hint" | "egg" = "hint",
+  ) => {
+    audioEngine.playWoodTap();
+    showScrollSpeech({ x: 50, y: 50, title, text, tone });
+  };
 
   return (
     <div
@@ -1496,10 +1912,10 @@ export function App() {
         <div
           role="status"
           aria-live="polite"
-          className="animate-scroll-text pointer-events-none fixed top-14 left-1/2 z-40 -translate-x-1/2"
+          className="animate-scroll-text pointer-events-none fixed top-16 left-1/2 z-40 -translate-x-1/2"
         >
-          <div className="flex items-center gap-2 rounded-full border border-amber-warm/45 bg-[#241914]/88 px-4 py-1.5 font-(--font-serif-story) text-xs font-semibold tracking-wide text-[#f7e9cf] shadow-lg backdrop-blur-xs sm:text-sm">
-            <SunMoonIcon className="size-3.5 text-amber-glow" />
+          <div className="flex items-center gap-2.5 rounded-full border-2 border-amber-warm/65 bg-[#241914]/92 px-5 py-2 font-(--font-serif-story) text-sm font-bold tracking-wide text-[#f7e9cf] shadow-xl backdrop-blur-xs sm:text-base">
+            <SunMoonIcon className="size-4.5 text-amber-glow" />
             <span>夜幕即將降臨，屋外漸漸安靜了下來……</span>
           </div>
         </div>
@@ -1508,18 +1924,20 @@ export function App() {
       {/* Top vintage parchment HUD matching designer reference */}
       <header className="pointer-events-none fixed inset-x-3 top-2.5 z-40 flex items-center justify-between gap-2">
         {/* Top-left title & progress bar box */}
-        <div className="pointer-events-auto flex items-center divide-x divide-bark/20 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-1.5 shadow-sm backdrop-blur-xs">
+        <div className="pointer-events-auto flex items-center divide-x divide-bark/20 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3.5 py-2 shadow-sm backdrop-blur-xs">
           <div className="flex items-center gap-1.5 pr-3">
-            <LanternIcon className="size-4 text-toadstool" />
-            <h1 className="font-(--font-serif-story) text-sm font-bold tracking-wide text-bark">
-              樹洞冬日尋寶記
+            <LanternIcon className="size-4 text-toadstool sm:size-4.5" />
+            <h1 className="font-(--font-serif-story) text-sm font-bold tracking-wide text-bark sm:text-[15px]">
+              {activeScene === "hollow"
+                ? "樹洞冬日尋寶記"
+                : SCENE_LABELS[activeScene]}
             </h1>
           </div>
-          <div className="px-3 text-xs font-semibold text-bark">
-            尋寶進度: {foundItemIds.size}/{HIDDEN_ITEMS.length}
+          <div className="px-3 text-xs font-semibold text-bark sm:text-sm">
+            {hudProgress.hudText}
           </div>
           <div
-            className="hidden pl-3 font-mono text-xs font-semibold text-bark-soft sm:block"
+            className="hidden pl-3 font-mono text-xs font-semibold text-bark-soft sm:block sm:text-sm"
             title="經過時間"
           >
             {formatTime(elapsedSeconds)}
@@ -1532,9 +1950,9 @@ export function App() {
             type="button"
             onClick={() => setShowWorldMap(true)}
             title="開啟世界地圖"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-2.5 py-1.5 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-2 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea] sm:text-sm"
           >
-            <MapIcon className="size-3.5 text-pine" />
+            <MapIcon className="size-4 text-pine" />
             <span className="hidden sm:inline">地圖</span>
           </button>
 
@@ -1542,9 +1960,9 @@ export function App() {
             type="button"
             onClick={handleQuickHint}
             title="顯示目前場景提示（快捷鍵 H）"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-1.5 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-2 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea] sm:text-sm"
           >
-            <SearchHintIcon className="size-3.5 text-amber-warm" />
+            <SearchHintIcon className="size-4 text-amber-warm" />
             <span>提示</span>
           </button>
 
@@ -1552,13 +1970,13 @@ export function App() {
             type="button"
             onClick={() => setMagnifierOn((prev) => !prev)}
             title="切換局部放大鏡（快捷鍵 Z，開啟時可按右鍵關閉）"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold shadow-sm transition ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold shadow-sm transition sm:text-sm ${
               magnifierOn
                 ? "border-amber-warm/60 bg-[#fff5db] text-bark"
                 : "border-bark/30 bg-[#f7efd9]/94 text-bark hover:bg-[#fff9ea]"
             }`}
           >
-            <MagnifierIcon className="size-3.5 text-amber-warm" />
+            <MagnifierIcon className="size-4 text-amber-warm" />
             <span className="hidden md:inline">放大鏡</span>
           </button>
 
@@ -1573,42 +1991,129 @@ export function App() {
               }
             }}
             title="切換尋寶清單／彩蛋統計頁"
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold shadow-sm transition sm:text-sm ${
               (scrollTab === "eggs" && showChecklist) || mobileDrawerOpen
                 ? "border-amber-warm/60 bg-[#fff5db] text-bark"
                 : "border-bark/30 bg-[#f7efd9]/94 text-bark hover:bg-[#fff9ea]"
             }`}
           >
-            <BookIcon className="size-3.5 text-bark-soft" />
+            <BookIcon className="size-4 text-bark-soft" />
             <span>筆記本</span>
           </button>
 
           <button
             type="button"
-            onClick={handleToggleMute}
-            aria-label={muted ? "開啟音效" : "靜音"}
-            title="開關聲音（快捷鍵 M）"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-bark/30 bg-[#f7efd9]/94 px-3 py-1.5 text-xs font-semibold text-bark shadow-sm transition hover:bg-[#fff9ea]"
+            onClick={() => {
+              setShowSettings(false);
+              setShowAudioPanel((prev) => !prev);
+            }}
+            aria-expanded={showAudioPanel}
+            aria-label="音量與音效控制"
+            title="調整音樂與整體音量（按 M 可快速靜音）"
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold shadow-sm transition sm:text-sm ${
+              showAudioPanel
+                ? "border-amber-warm/60 bg-[#fff5db] text-bark"
+                : "border-bark/30 bg-[#f7efd9]/94 text-bark hover:bg-[#fff9ea]"
+            }`}
           >
-            {muted ? (
-              <VolumeOffIcon className="size-3.5 text-bark-soft" />
+            {muted || volume === 0 ? (
+              <VolumeOffIcon className="size-4 text-bark-soft" />
             ) : (
-              <VolumeOnIcon className="size-3.5 text-bark" />
+              <VolumeOnIcon className="size-4 text-bark" />
             )}
             <span className="hidden sm:inline">聲音</span>
           </button>
 
+          {/* Audio / Volume popover */}
+          {showAudioPanel && (
+            <div className="absolute top-10 right-0 z-50 flex w-60 flex-col gap-2.5 rounded-xl border border-bark/25 bg-[#f7efd9]/98 p-3 shadow-lg">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-bark">聲音設定</span>
+                <button
+                  type="button"
+                  onClick={handleToggleMute}
+                  className={`cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                    muted
+                      ? "border-toadstool/40 bg-toadstool/12 text-toadstool"
+                      : "border-pine/35 bg-pine/12 text-pine"
+                  }`}
+                >
+                  {muted ? "已靜音（點擊開啟）" : "靜音（M）"}
+                </button>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-[11px] font-medium text-bark-soft">
+                  <span>背景音樂（BGM）</span>
+                  <span className="font-mono tabular-nums text-bark">
+                    {muted ? 0 : Math.round(bgmVolume * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={muted ? 0 : Math.round(bgmVolume * 100)}
+                  aria-label="背景音樂音量"
+                  onChange={(e) =>
+                    handleChangeBgmVolume(Number(e.target.value) / 100)
+                  }
+                  className="h-1.5 w-full cursor-pointer accent-[#b9772e]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <div className="flex items-center justify-between text-[11px] font-medium text-bark-soft">
+                  <span>整體音量（含音效）</span>
+                  <span className="font-mono tabular-nums text-bark">
+                    {muted ? 0 : Math.round(volume * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={muted ? 0 : Math.round(volume * 100)}
+                  aria-label="整體音量"
+                  onChange={(e) =>
+                    handleChangeVolume(Number(e.target.value) / 100)
+                  }
+                  className="h-1.5 w-full cursor-pointer accent-[#b9772e]"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={handleToggleAmbience}
+                className="flex cursor-pointer items-center justify-between rounded-lg border border-bark/15 bg-white/55 px-2.5 py-1.5 text-left text-xs font-medium text-bark transition hover:bg-amber-glow/25"
+              >
+                <span className="flex items-center gap-1.5">
+                  <WindSnowIcon className="size-3.5 text-frost" />
+                  雪夜微風聲
+                </span>
+                <span className="text-[11px] font-bold text-pine">
+                  {ambienceOn && !muted ? "開" : "關"}
+                </span>
+              </button>
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={() => setShowSettings((prev) => !prev)}
+            onClick={() => {
+              setShowAudioPanel(false);
+              setShowSettings((prev) => !prev);
+            }}
             aria-expanded={showSettings}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold shadow-sm transition ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold shadow-sm transition sm:text-sm ${
               showSettings
                 ? "border-amber-warm/60 bg-[#fff5db] text-bark"
                 : "border-bark/30 bg-[#f7efd9]/94 text-bark hover:bg-[#fff9ea]"
             }`}
           >
-            <SettingsIcon className="size-3.5 text-bark-soft" />
+            <SettingsIcon className="size-4 text-bark-soft" />
             <span className="hidden sm:inline">設定</span>
           </button>
 
@@ -1697,7 +2202,7 @@ export function App() {
       </header>
 
       {/* Non-overlapping two-column full-height layout: Left stage + Right hanging scroll */}
-      <main className="relative z-10 mx-auto flex size-full max-w-[1720px] items-center justify-center px-2 xl:px-4">
+      <main className="relative z-10 mx-auto flex size-full max-w-[2560px] items-center justify-center px-2 pt-11 pb-1 xl:px-4">
         {/* Left/Center primary 4:3 tree-hollow stage + bottom story scroll */}
         <div className="relative flex h-full min-w-0 flex-1 items-center justify-center">
           <div
@@ -1743,8 +2248,15 @@ export function App() {
               maroTrialCleared={maroTrialCleared}
               fishingMode={fishingMode}
               hasGraveHint={hasGraveHint}
+              hasRainbowFish={caughtFishingIds.has("special-rainbow-fish")}
+              maroFedFish={maroFedFish}
               hasSnowKey={hasSnowKey}
               caughtFishingCount={caughtFishingIds.size}
+              normalWorms={normalWorms}
+              goldenWorms={goldenWorms}
+              selectedBait={selectedBait}
+              digSpotCooldowns={digSpotCooldowns}
+              lastDigFeedback={lastDigFeedback}
               layerPulse={layerPulse}
               onCloseMagnifier={() => setMagnifierOn(false)}
               onFindItem={handleFindItem}
@@ -1756,6 +2268,9 @@ export function App() {
               onEnterForest={handleEnterForest}
               onReturnHollow={handleReturnHollow}
               onToggleFishing={setFishingMode}
+              onSelectBait={setSelectedBait}
+              onConsumeBait={handleConsumeBait}
+              onDigWormSpot={handleDigWormSpot}
               onCatchFishingItem={(item: FishingLootItem) => {
                 setCaughtFishingIds((prev) => {
                   const next = new Set(prev);
@@ -1815,7 +2330,7 @@ export function App() {
                     x: 50,
                     y: 55,
                     title: "無名靈魂",
-                    text: "「……好餓……好冷……我連自己的名字都記不起來了……好想吃在『冬湖』深處才釣得到的一種「特殊的魚」……」",
+                    text: "「……好餓……好冷……我連自己的名字都記不起來了……好想吃在『冬湖』深處才釣得到的一種「特殊的魚」……」（現在可以回門外雪林或三岔路挖蚯蚓當魚餌了！）",
                     tone: "egg",
                     mood: "sorrow",
                   });
@@ -1853,12 +2368,12 @@ export function App() {
           </div>
 
           {/* Floating bottom-center story scroll anchored inside the stage column */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-2 z-30 flex justify-center px-3">
-            <div className="w-full max-w-2xl xl:max-w-3xl">
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 z-30 flex justify-center px-2 sm:px-4">
+            <div className="w-[min(95%,1060px)]">
               <StoryScroll
+                activeScene={activeScene}
                 speech={speech}
-                foundCount={foundItemIds.size}
-                totalCount={HIDDEN_ITEMS.length}
+                progressLabel={hudProgress.hudText}
                 collapsed={scrollCollapsed}
                 onToggleCollapse={() => setScrollCollapsed((prev) => !prev)}
               />
@@ -1870,10 +2385,11 @@ export function App() {
         {showChecklist && (
           <div
             style={{ containerType: "size" }}
-            className="relative z-[35] hidden h-full shrink-0 items-center justify-center pt-12 pb-3 lg:-ml-4 lg:flex lg:w-[370px] xl:-ml-6 xl:w-[410px] 2xl:w-[435px]"
+            className="relative z-[35] hidden h-full shrink-0 items-center justify-center py-1 lg:-ml-3 lg:flex lg:w-[420px] xl:-ml-4 xl:w-[min(32vw,560px)] 2xl:w-[min(32vw,650px)]"
           >
             <ChecklistPanel
               activeTab={scrollTab}
+              sceneJournal={sceneJournal}
               foundItemIds={foundItemIds}
               discoveredEggIds={discoveredEggIds}
               discoveredSecretIds={discoveredSecretIds}
@@ -1888,6 +2404,11 @@ export function App() {
               onSelectItem={(item) => setSelectedItemId(item.id)}
               onToggleHoldItem={handleToggleHoldItem}
               onRequestHintForItem={triggerHintForItem}
+              onNavigateScene={handleNavigateScene}
+              onReturnHollow={handleReturnHollow}
+              onToggleFishing={setFishingMode}
+              onShowJournalNote={handleShowJournalNote}
+              onOpenBossBattle={() => setShowBossBattle(true)}
               onTriggerTrueEnding={() => {
                 handleNavigateScene("cave");
                 setShowBossBattle(true);
@@ -1910,7 +2431,9 @@ export function App() {
           <div className="flex h-full w-[min(92vw,390px)] flex-col border-l border-bark/25 bg-[#f7efd9] p-4 shadow-2xl">
             <div className="mb-2 flex items-center justify-between border-b border-bark/15 pb-2">
               <span className="font-(--font-serif-story) text-base font-bold text-bark">
-                樹洞筆記本
+                {activeScene === "hollow"
+                  ? "樹洞筆記本"
+                  : `${SCENE_LABELS[activeScene]}手札`}
               </span>
               <button
                 type="button"
@@ -1924,6 +2447,7 @@ export function App() {
             <ChecklistPanel
               compactDrawer
               activeTab={scrollTab}
+              sceneJournal={sceneJournal}
               foundItemIds={foundItemIds}
               discoveredEggIds={discoveredEggIds}
               discoveredSecretIds={discoveredSecretIds}
@@ -1940,6 +2464,26 @@ export function App() {
               onRequestHintForItem={(item) => {
                 triggerHintForItem(item);
                 setMobileDrawerOpen(false);
+              }}
+              onNavigateScene={(scene) => {
+                setMobileDrawerOpen(false);
+                handleNavigateScene(scene);
+              }}
+              onReturnHollow={() => {
+                setMobileDrawerOpen(false);
+                handleReturnHollow();
+              }}
+              onToggleFishing={(active) => {
+                setMobileDrawerOpen(false);
+                setFishingMode(active);
+              }}
+              onShowJournalNote={(title, text, tone) => {
+                setMobileDrawerOpen(false);
+                handleShowJournalNote(title, text, tone);
+              }}
+              onOpenBossBattle={() => {
+                setMobileDrawerOpen(false);
+                setShowBossBattle(true);
               }}
               onTriggerTrueEnding={() => {
                 setMobileDrawerOpen(false);
@@ -2422,6 +2966,28 @@ export function App() {
           visitedScenes={visitedScenes}
           onNavigateScene={handleNavigateScene}
           onClose={() => setShowWorldMap(false)}
+        />
+      )}
+
+      {/* Floating volume control during full-screen battles, cutscenes & endings */}
+      {(showDarkModal ||
+        showBossBattle ||
+        showUnreachedGuardian ||
+        showMaroBattle ||
+        showMaroMemory ||
+        showMashEndCutscene ||
+        showPostBossChoice ||
+        showFinalQuoteInterlude ||
+        showGoodEnding ||
+        showMaroEnding ||
+        showDarkEnding ||
+        Boolean(corpsesEndingReason)) && (
+        <CompactVolumeBar
+          muted={muted}
+          bgmVolume={bgmVolume}
+          onToggleMute={handleToggleMute}
+          onChangeBgmVolume={handleChangeBgmVolume}
+          className="fixed bottom-3 left-3 z-[85]"
         />
       )}
     </div>
