@@ -589,25 +589,64 @@ export function ChaseMinigame({
         ctx.restore();
       }
 
-      // Obstacles
+      // Obstacles (High-contrast moonlight rim highlights & subtle danger glow for night readability)
       for (const obs of obstacles) {
         if (obs.kind === "stump") {
-          ctx.fillStyle = "#4d3322";
-          ctx.strokeStyle = "#24160e";
-          ctx.lineWidth = 2;
+          ctx.save();
+          // Ground warning shadow/glow
+          ctx.fillStyle = "rgba(251, 191, 36, 0.22)";
+          ctx.beginPath();
+          ctx.ellipse(obs.x, obs.y + 1, 24, 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Warm oak trunk with moonlight rim
+          const stumpGrad = ctx.createLinearGradient(obs.x - 16, 0, obs.x + 16, 0);
+          stumpGrad.addColorStop(0, "#7c4f31");
+          stumpGrad.addColorStop(0.5, "#a06b46");
+          stumpGrad.addColorStop(1, "#6b4226");
+          ctx.fillStyle = stumpGrad;
+          ctx.strokeStyle = "#fde68a";
+          ctx.lineWidth = 2.2;
           ctx.beginPath();
           ctx.roundRect(obs.x - 16, obs.y - obs.h, 32, obs.h, 5);
           ctx.fill();
           ctx.stroke();
-          // Snow top
-          ctx.fillStyle = "#eef6ff";
+
+          // Bark grain highlight
+          ctx.strokeStyle = "#d4a373";
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.ellipse(obs.x, obs.y - obs.h + 2, 18, 6, 0, 0, Math.PI * 2);
+          ctx.moveTo(obs.x - 6, obs.y - obs.h + 10);
+          ctx.lineTo(obs.x - 6, obs.y - 6);
+          ctx.moveTo(obs.x + 5, obs.y - obs.h + 14);
+          ctx.lineTo(obs.x + 5, obs.y - 10);
+          ctx.stroke();
+
+          // Bright snow cap
+          ctx.fillStyle = "#ffffff";
+          ctx.shadowColor = "#bae6fd";
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.ellipse(obs.x, obs.y - obs.h + 2, 19, 6.5, 0, 0, Math.PI * 2);
           ctx.fill();
+          ctx.restore();
         } else if (obs.kind === "thorns") {
-          ctx.fillStyle = "#2a2029";
-          ctx.strokeStyle = "#160f16";
-          ctx.lineWidth = 2;
+          ctx.save();
+          // Crimson danger glow on snow
+          ctx.fillStyle = "rgba(244, 63, 94, 0.28)";
+          ctx.beginPath();
+          ctx.ellipse(obs.x, obs.y + 1, 26, 7, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          const thornGrad = ctx.createLinearGradient(0, obs.y - 34, 0, obs.y);
+          thornGrad.addColorStop(0, "#fb7185");
+          thornGrad.addColorStop(0.55, "#881337");
+          thornGrad.addColorStop(1, "#4c0519");
+          ctx.fillStyle = thornGrad;
+          ctx.strokeStyle = "#fecdd3";
+          ctx.shadowColor = "#f43f5e";
+          ctx.shadowBlur = 10;
+          ctx.lineWidth = 2.2;
           ctx.beginPath();
           ctx.moveTo(obs.x - 20, obs.y);
           ctx.lineTo(obs.x - 12, obs.y - 26);
@@ -618,26 +657,54 @@ export function ChaseMinigame({
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
+          ctx.restore();
         } else {
-          // Night crow
+          // Night crow with bright moonlight rim & crimson warning aura
           const wingY = Math.sin(obs.flapPhase) * 10;
           ctx.save();
           ctx.translate(obs.x, obs.y);
-          ctx.fillStyle = "#14111c";
+
+          const crowAura = ctx.createRadialGradient(0, 0, 4, 0, 0, 28);
+          crowAura.addColorStop(0, "rgba(244, 63, 94, 0.35)");
+          crowAura.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = crowAura;
           ctx.beginPath();
-          ctx.ellipse(0, 0, 16, 8, 0, 0, Math.PI * 2);
+          ctx.arc(0, 0, 28, 0, Math.PI * 2);
           ctx.fill();
-          // Wing
-          ctx.strokeStyle = "#14111c";
-          ctx.lineWidth = 4;
+
+          // Body with moonlight rim
+          ctx.fillStyle = "#334155";
+          ctx.strokeStyle = "#bae6fd";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 16, 8.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Wing with pale cyan highlight
+          ctx.strokeStyle = "#e0f2fe";
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = "round";
           ctx.beginPath();
           ctx.moveTo(-2, -2);
           ctx.quadraticCurveTo(6, -16 + wingY, 18, -6 + wingY);
           ctx.stroke();
-          // Red eye
-          ctx.fillStyle = "#e64848";
+
+          // Golden beak
+          ctx.fillStyle = "#fbbf24";
           ctx.beginPath();
-          ctx.arc(-10, -2, 2, 0, Math.PI * 2);
+          ctx.moveTo(-15, -2);
+          ctx.lineTo(-23, 1);
+          ctx.lineTo(-15, 3);
+          ctx.closePath();
+          ctx.fill();
+
+          // Glowing crimson eye
+          ctx.fillStyle = "#ff4d6d";
+          ctx.shadowColor = "#ff4d6d";
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.arc(-10, -2, 2.6, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }

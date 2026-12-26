@@ -111,7 +111,7 @@ export function LakeFishingOverlay({
     normalWorms + goldenWorms > 0
       ? "選擇右上角蚯蚓後，點擊湖面拋竿下釣！"
       : hasGraveHint
-        ? "目前沒有蚯蚓當魚餌！請回門外雪林或三岔路挖蚯蚓再來釣魚。"
+        ? "目前沒有蚯蚓當魚餌！請前往 2D 雪徑討伐蚯蚓怪物再來釣魚。"
         : "目前沒有魚餌可以下釣……先去「無名者之墓」探索看看再回來吧！",
   );
 
@@ -197,7 +197,7 @@ export function LakeFishingOverlay({
         audioEngine.playWoodTap();
         setStatusHint(
           hasGraveHint
-            ? "沒有蚯蚓了！請回到「門外雪林」或「雪林三岔路」挖蚯蚓再回來釣魚！"
+            ? "沒有蚯蚓了！請前往「冬湖／幽林」2D 探險路線擊敗蚯蚓怪物再回來釣魚！"
             : "沒有魚餌可以下釣……先到「無名者之墓」探索並和靈魂對話後再來試試吧！",
         );
         return;
@@ -363,11 +363,19 @@ export function LakeFishingOverlay({
     castAt(x, y);
   };
 
+  const isLineInWater =
+    castPos !== null && (phase === "waiting" || phase === "reeling");
+  const anchoredRodPos = castPos
+    ? {
+        x: Math.min(88, Math.max(18, castPos.x + 11)),
+        y: Math.min(88, Math.max(50, castPos.y + 17)),
+      }
+    : null;
+  const activeRodPos = isLineInWater ? anchoredRodPos : cursorPct;
   const overWater = cursorPct ? isWaterArea(cursorPct.x, cursorPct.y) : false;
-  // Keep holding the rod while the line is in the water; otherwise only over water.
+  // Show rod cursor over water when idle/caught, or anchored at cast spot while line is in water
   const showRodCursor =
-    cursorPct !== null &&
-    (overWater || phase === "waiting" || phase === "reeling");
+    isLineInWater || (cursorPct !== null && overWater);
 
   const isSpecial =
     targetItem?.rarity === "special-fish" || targetItem?.rarity === "special-key";
@@ -383,7 +391,7 @@ export function LakeFishingOverlay({
       onMouseLeave={() => setCursorPct(null)}
       onClick={handleStageClick}
       className={`absolute inset-0 z-20 select-none overflow-hidden ${
-        showRodCursor ? "cursor-none" : ""
+        !isLineInWater && showRodCursor ? "cursor-none" : "cursor-pointer"
       }`}
     >
       {/* Top-right compact fishing HUD with selectable bait inventory */}
@@ -446,7 +454,7 @@ export function LakeFishingOverlay({
             onClick={onGoDigWorms}
             className="cursor-pointer rounded-full border border-[#fde047]/75 bg-[#854d0e]/90 px-3 py-1 text-xs font-bold text-[#fef08a] shadow transition hover:bg-[#a16207] sm:text-sm"
           >
-            {hasGraveHint ? "去挖蚯蚓 →" : "前往無名者之墓 →"}
+            {hasGraveHint ? "前往三岔路討伐蚯蚓 →" : "前往無名者之墓 →"}
           </button>
         )}
 
@@ -532,7 +540,7 @@ export function LakeFishingOverlay({
               </h3>
               <p className="mt-2 font-(--font-serif-story) text-sm leading-relaxed text-parchment/90 sm:text-base">
                 {hasGraveHint
-                  ? "冬湖冰釣需要先掛上蚯蚓才能下竿。請回到「雪林三岔路」或「門外雪林」用鏟子挖取蚯蚓（挖到黃金蚯蚓還必出稀有目標喔！）。"
+                  ? "冬湖冰釣需要先掛上蚯蚓才能下竿。請前往通往「冬湖」或「無名者之墓」的 2D 冒險路線擊敗蚯蚓怪（擊敗黃金蚯蚓王 BOSS 必掉黃金蚯蚓喔！）。"
                   : "現在還沒有可以用來下釣的魚餌……先去「無名者之墓」探索並和小幽靈對話，或許就能找到釣魚的線索！"}
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
@@ -541,7 +549,7 @@ export function LakeFishingOverlay({
                   onClick={onGoDigWorms}
                   className="cursor-pointer rounded-xl bg-gradient-to-r from-[#f5c065] to-[#ffe19c] px-5 py-2.5 text-sm font-bold text-bark shadow-[0_0_24px_rgba(245,192,101,0.45)] transition hover:scale-105 sm:text-base"
                 >
-                  {hasGraveHint ? "前往三岔路挖蚯蚓 →" : "前往無名者之墓 →"}
+                  {hasGraveHint ? "前往三岔路討伐蚯蚓 →" : "前往無名者之墓 →"}
                 </button>
                 <button
                   type="button"
@@ -654,13 +662,45 @@ export function LakeFishingOverlay({
         </div>
       )}
 
-      {/* Enlarged Fishing Rod Cursor (5 individual crisp frames) */}
-      {showRodCursor && cursorPct && (
+      {/* Dynamic Fishing Line connecting Rod Tip to Bobber */}
+      {isLineInWater && castPos && anchoredRodPos && (
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 z-[25] size-full"
+        >
+          <path
+            d={(() => {
+              const tipX = anchoredRodPos.x - 1.8;
+              const tipY = anchoredRodPos.y - 14.5;
+              const midX = (tipX + castPos.x) / 2;
+              const sag = phase === "waiting" ? 5.5 : -1.2;
+              const midY = (tipY + castPos.y) / 2 + sag;
+              return `M ${tipX} ${tipY} Q ${midX} ${midY} ${castPos.x} ${castPos.y}`;
+            })()}
+            fill="none"
+            stroke={
+              phase === "reeling"
+                ? castBait === "golden" || isSpecial
+                  ? "rgba(253, 224, 71, 0.92)"
+                  : "rgba(255, 255, 255, 0.9)"
+                : "rgba(224, 242, 254, 0.7)"
+            }
+            strokeWidth={phase === "reeling" ? "0.28" : "0.18"}
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+
+      {/* Enlarged Fishing Rod (Anchored during cast/reeling, follows cursor when ready) */}
+      {showRodCursor && activeRodPos && (
         <div
-          style={{ left: `${cursorPct.x}%`, top: `${cursorPct.y}%` }}
-          className={`pointer-events-none absolute z-40 -translate-x-[30%] -translate-y-[82%] transition-transform duration-150 ${
+          style={{ left: `${activeRodPos.x}%`, top: `${activeRodPos.y}%` }}
+          className={`pointer-events-none absolute z-40 -translate-x-[30%] -translate-y-[82%] transition-all duration-150 ${
             phase === "reeling"
-              ? "-rotate-6 scale-105"
+              ? hitsDone > 0
+                ? "-rotate-12 -translate-y-[86%] scale-105"
+                : "-rotate-6 scale-105"
               : phase === "waiting"
                 ? "-rotate-2"
                 : "rotate-0"

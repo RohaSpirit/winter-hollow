@@ -16,7 +16,6 @@ import {
   HIDDEN_ITEMS,
   LAKE_HOTSPOTS,
   SCENE_ASSETS,
-  WORM_DIG_SPOTS,
 } from "@/data/sceneData";
 import type {
   BaitKind,
@@ -30,7 +29,6 @@ import type {
   SceneAtmosphere,
   SceneHotspot,
   SceneId,
-  WormDigSpot,
 } from "@/types";
 
 export type LayerPulseTarget =
@@ -70,8 +68,6 @@ interface SceneStageProps {
   normalWorms?: number;
   goldenWorms?: number;
   selectedBait?: BaitKind;
-  digSpotCooldowns?: Readonly<Record<string, number>>;
-  lastDigFeedback?: { id: number; spotId: string; bait: BaitKind } | null;
   layerPulse: { target: LayerPulseTarget; id: number } | null;
   onCloseMagnifier: () => void;
   onFindItem: (item: HiddenItem) => void;
@@ -88,7 +84,6 @@ interface SceneStageProps {
   onToggleFishing?: (active: boolean) => void;
   onSelectBait?: (bait: BaitKind) => void;
   onConsumeBait?: (bait: BaitKind) => void;
-  onDigWormSpot?: (spot: WormDigSpot) => void;
   onCatchFishingItem?: (item: FishingLootItem) => void;
   onInteractGraveSoul?: () => void;
   onTriggerDynamicEgg: (
@@ -210,8 +205,6 @@ export function SceneStage({
   normalWorms = 0,
   goldenWorms = 0,
   selectedBait = "normal",
-  digSpotCooldowns = {},
-  lastDigFeedback = null,
   layerPulse,
   onCloseMagnifier,
   onFindItem,
@@ -225,7 +218,6 @@ export function SceneStage({
   onToggleFishing,
   onSelectBait,
   onConsumeBait,
-  onDigWormSpot,
   onCatchFishingItem,
   onInteractGraveSoul,
   onTriggerDynamicEgg,
@@ -885,83 +877,6 @@ export function SceneStage({
             </button>
           </>
         )}
-
-        {/* Worm digging spots in Forest & Crossroads (unlocked after talking to the ghost at Nameless Grave) */}
-        {hasGraveHint &&
-          (activeScene === "forest" || activeScene === "crossroads") &&
-          onDigWormSpot &&
-          WORM_DIG_SPOTS.filter((spot) => spot.scene === activeScene).map(
-            (spot) => {
-              const onCooldown = Boolean(digSpotCooldowns[spot.id]);
-              const showPopup =
-                lastDigFeedback && lastDigFeedback.spotId === spot.id;
-              return (
-                <div
-                  key={spot.id}
-                  style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
-                  className="absolute z-20 -translate-x-1/2 -translate-y-1/2"
-                >
-                  {showPopup && (
-                    <div
-                      key={lastDigFeedback.id}
-                      className={`animate-fade-in-story pointer-events-none absolute -top-12 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border-2 px-3 py-1 text-xs font-bold shadow-xl sm:text-sm ${
-                        lastDigFeedback.bait === "golden"
-                          ? "border-[#fde047] bg-[#422006]/95 text-[#fef08a] shadow-[0_0_20px_rgba(250,204,21,0.85)]"
-                          : "border-parchment/70 bg-bark/95 text-parchment"
-                      }`}
-                    >
-                      <img
-                        src={
-                          lastDigFeedback.bait === "golden"
-                            ? SCENE_ASSETS.goldenEarthworm
-                            : SCENE_ASSETS.earthworm
-                        }
-                        alt=""
-                        draggable={false}
-                        className="size-5 object-contain"
-                      />
-                      <span>
-                        {lastDigFeedback.bait === "golden"
-                          ? "★ +1 黃金蚯蚓！"
-                          : "+1 普通蚯蚓"}
-                      </span>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    disabled={onCooldown}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onDigWormSpot(spot);
-                    }}
-                    title={
-                      onCooldown
-                        ? `${spot.name}（土壤休養中，稍後或切換場景即可再挖）`
-                        : `使用鏟子挖掘：${spot.name}`
-                    }
-                    className={`group flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-(--font-serif-story) text-xs font-bold shadow-md backdrop-blur-xs transition sm:text-sm ${
-                      onCooldown
-                        ? "cursor-default border-white/15 bg-bark/55 text-parchment/55"
-                        : "cursor-pointer border-amber-glow/75 bg-bark/85 text-amber-glow hover:scale-105 hover:bg-bark"
-                    }`}
-                  >
-                    <img
-                      src={SCENE_ASSETS.shovel}
-                      alt="鏟子"
-                      draggable={false}
-                      className={`size-5.5 object-contain transition-transform sm:size-6 ${
-                        onCooldown
-                          ? "opacity-45 grayscale"
-                          : "group-hover:-rotate-12"
-                      }`}
-                    />
-                    <span>{onCooldown ? "剛挖過" : "挖蚯蚓"}</span>
-                  </button>
-                </div>
-              );
-            },
-          )}
 
         {/* Navigation & In-Scene Fishing inside Winter Lake */}
         {activeScene === "lake" && (

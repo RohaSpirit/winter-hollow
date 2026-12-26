@@ -271,7 +271,7 @@ export function SceneJournalTab({
       <div className="flex min-h-0 flex-1 flex-col gap-2">
         <p className="shrink-0 text-xs leading-snug text-bark-soft xl:text-[13px]">
           {journal.hasGraveHint
-            ? "踏出樹洞後的雪白松林，可調查周邊線索並用鏟子挖蚯蚓當冬湖魚餌。"
+            ? "踏出樹洞後的雪白松林，可調查周邊線索，並前往 2D 雪徑擊敗蚯蚓獲取冬湖魚餌。"
             : "踏出樹洞後的雪白松林，細查周邊線索再決定是否深入森林。"}
         </p>
 

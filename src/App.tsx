@@ -40,7 +40,12 @@ import {
   VolumeOnIcon,
   WindSnowIcon,
 } from "@/components/Icons";
+import { SideScrollExpeditionModal } from "@/components/SideScrollExpeditionModal";
 import { SceneStage, type LayerPulseTarget } from "@/components/SceneStage";
+import {
+  findExpeditionRoute,
+  type ExpeditionRouteConfig,
+} from "@/data/expeditionRoutes";
 import {
   getPrimaryTabMeta,
   SCENE_LABELS,
@@ -84,7 +89,6 @@ import type {
   SecretEggId,
   SnowMode,
   TimeOfDay,
-  WormDigSpot,
 } from "@/types";
 
 const BEST_TIME_KEY = "winter-hollow:best-seconds";
@@ -195,6 +199,10 @@ export function App() {
   const [magnifierOn, setMagnifierOn] = useState(false);
   const [elfCheering, setElfCheering] = useState(false);
   const [activeScene, setActiveScene] = useState<SceneId>("hollow");
+  const [activeExpedition, setActiveExpedition] = useState<{
+    route: ExpeditionRouteConfig;
+    entrySide: "a" | "b";
+  } | null>(null);
   const [doorOpen, setDoorOpen] = useState(false);
   const [doorKnocking, setDoorKnocking] = useState(false);
   const [doorMonsterOpen, setDoorMonsterOpen] = useState(false);
@@ -266,14 +274,6 @@ export function App() {
   const [normalWorms, setNormalWorms] = useState(0);
   const [goldenWorms, setGoldenWorms] = useState(0);
   const [selectedBait, setSelectedBait] = useState<BaitKind>("normal");
-  const [digSpotCooldowns, setDigSpotCooldowns] = useState<
-    Record<string, number>
-  >({});
-  const [lastDigFeedback, setLastDigFeedback] = useState<{
-    id: number;
-    spotId: string;
-    bait: BaitKind;
-  } | null>(null);
   const [inspectedHotspotIds, setInspectedHotspotIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -303,9 +303,6 @@ export function App() {
   const snowmanClicksRef = useRef<number>(0);
   const elfCheerTimerRef = useRef<number | null>(null);
   const cycleSecondsRef = useRef<number>(0);
-  const nonGoldenDigStreakRef = useRef<number>(0);
-  const digFeedbackTimerRef = useRef<number | null>(null);
-  const digCooldownTimersRef = useRef<Record<string, number>>({});
 
   const triggerElfCheer = useCallback((durationMs = 1500) => {
     setElfCheering(true);
@@ -1002,7 +999,7 @@ export function App() {
       x: 50,
       y: 50,
       title: "踏出雪林",
-      text: "你推開木門走進樹洞外的冬日松林，冷冽的空氣裡飄著細雪……點擊雪地腳印、結冰小溪或雪人看看吧。",
+      text: "你推開木門走進樹洞外的冬日松林，冷冽的空氣裡飄著細雪……點擊雪地腳印、結冰小溪或雪人看看吧，或點擊右側「前往三岔路口」踏上 2D 雪林探險！",
       tone: "egg",
     });
   }, [showScrollSpeech]);
@@ -1047,18 +1044,12 @@ export function App() {
       if (activeScene !== "hollow") {
         setScrollTab((prev) => (prev === "eggs" ? "items" : prev));
       }
-      // Refresh digging spots whenever moving to another scene
-      for (const timerId of Object.values(digCooldownTimersRef.current)) {
-        window.clearTimeout(timerId);
-      }
-      digCooldownTimersRef.current = {};
-      setDigSpotCooldowns({});
       triggerAreaReveal(activeScene);
     }
   }, [screen, activeScene, triggerAreaReveal]);
 
   const handleNavigateScene = useCallback(
-    (scene: SceneId, bypassCaveGate = false) => {
+    (scene: SceneId, bypassCaveGate = false, bypassExpedition = false) => {
       if (scene === "cave" && !bypassCaveGate) {
         if (!unreachedCleared) {
           setShowUnreachedGuardian(true);
@@ -1070,6 +1061,15 @@ export function App() {
           } else {
             setShowCaveKlotski(true);
           }
+          return;
+        }
+      }
+      if (!bypassExpedition) {
+        const match = findExpeditionRoute(activeScene, scene);
+        if (match) {
+          audioEngine.playEggSound(scene === "cave" ? "lullaby" : "snow");
+          if (scene !== "lake") setFishingMode(false);
+          setActiveExpedition(match);
           return;
         }
       }
@@ -1138,6 +1138,7 @@ export function App() {
       }
     },
     [
+      activeScene,
       caveGateIntroSeen,
       caveKlotskiSolved,
       loopMemory.loopCount,
@@ -1154,67 +1155,6 @@ export function App() {
       return next;
     });
   }, []);
-
-  const handleDigWormSpot = useCallback(
-    (spot: WormDigSpot) => {
-      if (digSpotCooldowns[spot.id]) return;
-
-      // Gentle pity: guarantee a golden worm after 6 normal digs in a row
-      const isGolden =
-        nonGoldenDigStreakRef.current >= 6 || Math.random() < spot.goldenChance;
-      const bait: BaitKind = isGolden ? "golden" : "normal";
-
-      if (isGolden) {
-        nonGoldenDigStreakRef.current = 0;
-        setGoldenWorms((prev) => prev + 1);
-        audioEngine.playFindChime(3);
-        triggerBurst(spot.x, spot.y, "combo");
-        showScrollSpeech({
-          x: spot.x,
-          y: spot.y,
-          title: "★ 挖到黃金蚯蚓！",
-          text: `你在「${spot.name}」翻出了一條閃耀金光的稀有黃金蚯蚓！帶去冬湖掛上它釣魚，必定能釣起「虹彩幻冬魚」或「冰晶雪花鑰匙」！`,
-          tone: "find",
-        });
-      } else {
-        nonGoldenDigStreakRef.current += 1;
-        setNormalWorms((prev) => prev + 1);
-        audioEngine.playDoorPush();
-        triggerBurst(spot.x, spot.y, "egg");
-        showScrollSpeech({
-          x: spot.x,
-          y: spot.y,
-          title: "挖到普通蚯蚓",
-          text: `你在「${spot.name}」挖到 1 條普通蚯蚓，可以帶去冬湖冰釣當魚餌。`,
-          tone: "egg",
-        });
-      }
-
-      const feedbackId = Date.now() + Math.random();
-      setLastDigFeedback({ id: feedbackId, spotId: spot.id, bait });
-      if (digFeedbackTimerRef.current !== null) {
-        window.clearTimeout(digFeedbackTimerRef.current);
-      }
-      digFeedbackTimerRef.current = window.setTimeout(() => {
-        setLastDigFeedback((curr) => (curr?.id === feedbackId ? null : curr));
-      }, 1800);
-
-      setDigSpotCooldowns((prev) => ({ ...prev, [spot.id]: 1 }));
-      if (digCooldownTimersRef.current[spot.id] !== undefined) {
-        window.clearTimeout(digCooldownTimersRef.current[spot.id]);
-      }
-      digCooldownTimersRef.current[spot.id] = window.setTimeout(() => {
-        delete digCooldownTimersRef.current[spot.id];
-        setDigSpotCooldowns((prev) => {
-          if (!prev[spot.id]) return prev;
-          const next = { ...prev };
-          delete next[spot.id];
-          return next;
-        });
-      }, 10_000);
-    },
-    [digSpotCooldowns, showScrollSpeech, triggerBurst],
-  );
 
   const handleConsumeBait = useCallback((bait: BaitKind) => {
     if (bait === "golden") {
@@ -1706,14 +1646,8 @@ export function App() {
       setNormalWorms(0);
       setGoldenWorms(0);
       setSelectedBait("normal");
-      setDigSpotCooldowns({});
-      setLastDigFeedback(null);
-      nonGoldenDigStreakRef.current = 0;
-      for (const timerId of Object.values(digCooldownTimersRef.current)) {
-        window.clearTimeout(timerId);
-      }
-      digCooldownTimersRef.current = {};
       setInspectedHotspotIds(new Set());
+      setActiveExpedition(null);
       setActiveScene("hollow");
       setDoorOpen(false);
       setDoorKnocking(false);
@@ -1771,7 +1705,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (showChaseGame) return;
+      if (showChaseGame || activeExpedition !== null) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === "h") {
@@ -1784,7 +1718,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleQuickHint, handleToggleMute, showChaseGame]);
+  }, [activeExpedition, handleQuickHint, handleToggleMute, showChaseGame]);
 
   const handleEnterHollowFromOpening = useCallback(() => {
     void preloadAssets(CRITICAL_HOLLOW_ASSETS);
@@ -2255,8 +2189,6 @@ export function App() {
               normalWorms={normalWorms}
               goldenWorms={goldenWorms}
               selectedBait={selectedBait}
-              digSpotCooldowns={digSpotCooldowns}
-              lastDigFeedback={lastDigFeedback}
               layerPulse={layerPulse}
               onCloseMagnifier={() => setMagnifierOn(false)}
               onFindItem={handleFindItem}
@@ -2270,7 +2202,6 @@ export function App() {
               onToggleFishing={setFishingMode}
               onSelectBait={setSelectedBait}
               onConsumeBait={handleConsumeBait}
-              onDigWormSpot={handleDigWormSpot}
               onCatchFishingItem={(item: FishingLootItem) => {
                 setCaughtFishingIds((prev) => {
                   const next = new Set(prev);
@@ -2410,7 +2341,7 @@ export function App() {
               onShowJournalNote={handleShowJournalNote}
               onOpenBossBattle={() => setShowBossBattle(true)}
               onTriggerTrueEnding={() => {
-                handleNavigateScene("cave");
+                handleNavigateScene("cave", true, true);
                 setShowBossBattle(true);
               }}
               onTestMaroBattle={() => setShowMaroBattle(true)}
@@ -2487,7 +2418,7 @@ export function App() {
               }}
               onTriggerTrueEnding={() => {
                 setMobileDrawerOpen(false);
-                handleNavigateScene("cave");
+                handleNavigateScene("cave", true, true);
                 setShowBossBattle(true);
               }}
               onTestMaroBattle={() => {
@@ -2697,7 +2628,7 @@ export function App() {
                   type="button"
                   onClick={() => {
                     setShowVictoryModal(false);
-                    handleNavigateScene("cave");
+                    handleNavigateScene("cave", true, true);
                     setShowBossBattle(true);
                   }}
                   className="cursor-pointer rounded-xl bg-toadstool px-4 py-2 text-sm font-bold text-parchment shadow transition hover:bg-toadstool/90"
@@ -2959,18 +2890,46 @@ export function App() {
         />
       )}
 
+      {/* Independent 2D Side-Scrolling Action Expedition (All Outdoor Scene Transitions) */}
+      {activeExpedition && (
+        <SideScrollExpeditionModal
+          key={`${activeExpedition.route.id}-${activeExpedition.entrySide}`}
+          route={activeExpedition.route}
+          entrySide={activeExpedition.entrySide}
+          playerGender={playerGender}
+          timeOfDay={atmosphere.timeOfDay}
+          unlockedWormDig={hasGraveHint}
+          normalWorms={normalWorms}
+          goldenWorms={goldenWorms}
+          onCollectWorm={(kind) => {
+            if (kind === "golden") {
+              setGoldenWorms((prev) => prev + 1);
+            } else {
+              setNormalWorms((prev) => prev + 1);
+            }
+          }}
+          onArriveScene={(targetScene) => {
+            setActiveExpedition(null);
+            if (targetScene !== activeScene) {
+              handleNavigateScene(targetScene, true, true);
+            }
+          }}
+        />
+      )}
+
       {/* World Map Modal */}
       {showWorldMap && (
         <WorldMapModal
           activeScene={activeScene}
           visitedScenes={visitedScenes}
-          onNavigateScene={handleNavigateScene}
+          onNavigateScene={(scene) => handleNavigateScene(scene, false, true)}
           onClose={() => setShowWorldMap(false)}
         />
       )}
 
       {/* Floating volume control during full-screen battles, cutscenes & endings */}
       {(showDarkModal ||
+        activeExpedition !== null ||
         showBossBattle ||
         showUnreachedGuardian ||
         showMaroBattle ||

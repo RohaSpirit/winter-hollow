@@ -831,6 +831,41 @@ class CozyAudioEngine {
     osc.start(now);
     osc.stop(now + 0.24);
   }
+
+  public playSnowStep(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const dur = 0.085;
+    const bufferSize = Math.floor(ctx.sampleRate * dur);
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i += 1) {
+      const env = Math.sin((i / bufferSize) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(950 + Math.random() * 420, now);
+    filter.Q.setValueAtTime(1.1, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.055, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.outputNode ?? ctx.destination);
+    noise.start(now);
+    noise.stop(now + dur + 0.01);
+  }
 }
 
 export const audioEngine = new CozyAudioEngine();

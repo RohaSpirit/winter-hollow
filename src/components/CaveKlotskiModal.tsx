@@ -396,7 +396,7 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
       />
 
       <div
-        className={`relative z-10 flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-3xl border border-amber-warm/40 bg-[#151820]/95 shadow-[0_28px_90px_rgba(0,0,0,0.85)]`}
+        className="relative z-10 flex max-h-[95dvh] w-full max-w-[min(96vw,1120px)] flex-col overflow-hidden rounded-3xl border border-amber-warm/40 bg-[#151820]/95 shadow-[0_28px_90px_rgba(0,0,0,0.85)]"
       >
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#1c212c] px-5 py-3 text-parchment">
@@ -445,9 +445,9 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
         </div>
 
         {/* Content: Board + Optional Solution Guide Side Panel */}
-        <div className="flex flex-col items-center justify-center gap-5 bg-[#0e1117] p-3 sm:flex-row sm:p-5">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 bg-[#0e1117] p-3 sm:flex-row sm:p-5">
           {/* Klotski Stone Board */}
-          <div className="relative aspect-[4/5] w-full max-w-[min(560px,calc((100dvh-9.5rem)*4/5))] shrink-0 select-none">
+          <div className="relative aspect-[4/5] w-full max-w-[min(680px,calc((95dvh-7.5rem)*4/5))] shrink-0 select-none">
             <img
               src={SCENE_ASSETS.klotskiBoard}
               alt="符文石鎖盤面"
@@ -537,7 +537,7 @@ export function CaveKlotskiModal({ onSolved, onClose }: CaveKlotskiModalProps) {
 
           {/* Target Completed Preview + Optional Rescue Help Side Panel */}
           {showTargetPreview && (
-            <div className="flex max-h-[460px] w-full flex-col gap-3 rounded-2xl border border-amber-glow/30 bg-[#131b24] p-4 text-parchment sm:w-64">
+            <div className="flex max-h-[min(620px,calc(95dvh-8rem))] w-full flex-col gap-3 rounded-2xl border border-amber-glow/30 bg-[#131b24] p-4 text-parchment sm:w-72">
               <div>
                 <h3 className="text-xs font-bold tracking-wider text-amber-glow">
                   ✦ 最終完成畫面（過關目標）
