@@ -48,6 +48,7 @@ interface ChecklistPanelProps {
   onOpenBossBattle: () => void;
   onTriggerTrueEnding: () => void;
   onTestMaroBattle?: () => void;
+  onTestKaiBattle?: () => void;
   onChangeVolume: (next: number) => void;
 }
 
@@ -85,6 +86,7 @@ export function ChecklistPanel({
   onOpenBossBattle,
   onTriggerTrueEnding,
   onTestMaroBattle,
+  onTestKaiBattle,
   onChangeVolume,
 }: ChecklistPanelProps) {
   const foundCount = foundItemIds.size;
@@ -575,6 +577,15 @@ export function ChecklistPanel({
                   className="cursor-pointer rounded-lg border border-[#456C91]/55 bg-[#456C91]/18 px-3 py-2 text-xs font-bold text-[#2b4a69] transition hover:bg-[#456C91]/28 xl:text-sm"
                 >
                   試玩馬羅線（靈魂共鳴＋8 幕回憶）
+                </button>
+              )}
+              {onTestKaiBattle && (
+                <button
+                  type="button"
+                  onClick={onTestKaiBattle}
+                  className="cursor-pointer rounded-lg border border-sky-600/50 bg-sky-900/15 px-3 py-2 text-xs font-bold text-sky-900 transition hover:bg-sky-900/25 xl:text-sm"
+                >
+                  試玩「負罪之劍・凱」（殘鐘祈願所決鬥）
                 </button>
               )}
             </div>

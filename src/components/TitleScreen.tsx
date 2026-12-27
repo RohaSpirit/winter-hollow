@@ -6,16 +6,20 @@ import { SCENE_ASSETS } from "@/data/sceneData";
 interface TitleScreenProps {
   muted: boolean;
   bgmVolume: number;
+  hasSavedRun?: boolean;
   onToggleMute: () => void;
   onChangeBgmVolume: (next: number) => void;
+  onResumeRun?: () => void;
   onStartNewJourney: () => void;
 }
 
 export function TitleScreen({
   muted,
   bgmVolume,
+  hasSavedRun = false,
   onToggleMute,
   onChangeBgmVolume,
+  onResumeRun,
   onStartNewJourney,
 }: TitleScreenProps) {
 
@@ -88,12 +92,22 @@ export function TitleScreen({
                 </p>
               </div>
 
+              {hasSavedRun && onResumeRun && (
+                <button
+                  type="button"
+                  onClick={onResumeRun}
+                  className="w-full max-w-[220px] cursor-pointer rounded-xl border border-amber-glow/70 bg-amber-warm px-5 py-3 text-sm font-bold tracking-wider text-parchment shadow-md transition hover:-translate-y-0.5 hover:bg-amber-warm/90 hover:shadow-lg active:translate-y-0"
+                >
+                  繼續上次冒險
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onStartNewJourney}
                 className="w-full max-w-[220px] cursor-pointer rounded-xl border border-amber-warm/50 bg-bark px-5 py-3 text-sm font-bold tracking-wider text-parchment shadow-md transition hover:-translate-y-0.5 hover:bg-bark/90 hover:shadow-lg active:translate-y-0"
               >
-                選擇旅人・開始旅程
+                {hasSavedRun ? "重新開始旅程" : "選擇旅人・開始旅程"}
               </button>
 
               <p className="mt-2 text-center text-[11px] leading-relaxed text-bark-soft/80">
@@ -119,12 +133,21 @@ export function TitleScreen({
             </p>
           </div>
           <div className="flex w-full max-w-xs flex-col gap-2">
+            {hasSavedRun && onResumeRun && (
+              <button
+                type="button"
+                onClick={onResumeRun}
+                className="w-full cursor-pointer rounded-xl bg-amber-warm px-4 py-2.5 text-sm font-bold text-parchment shadow"
+              >
+                繼續上次冒險
+              </button>
+            )}
             <button
               type="button"
               onClick={onStartNewJourney}
               className="w-full cursor-pointer rounded-xl bg-bark px-4 py-2.5 text-sm font-bold text-parchment shadow"
             >
-              選擇旅人・開始旅程
+              {hasSavedRun ? "重新開始旅程" : "選擇旅人・開始旅程"}
             </button>
           </div>
         </div>

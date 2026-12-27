@@ -4,11 +4,26 @@ import {
   type RevealData,
 } from "@/components/AreaRevealOverlay";
 import {
+  CUTSCENE_BADGE_CLASS,
+  CUTSCENE_LINE_CLASS,
+  CUTSCENE_NEXT_BTN_CLASS,
+  CUTSCENE_PREV_BTN_CLASS,
+  CUTSCENE_STEP_CLASS,
+  CutsceneDialogueBox,
+} from "@/components/CutsceneDialogueBox";
+import {
   type EnemyKind,
   type EnemySpawnDef,
   type ExpeditionRouteConfig,
   type PortalDef,
+  type VillageNpcDef,
 } from "@/data/expeditionRoutes";
+import {
+  getTownMainQuestSummary,
+  getTownSideQuestSummaries,
+  INITIAL_TOWN_QUEST_STATE,
+  type TownQuestState,
+} from "@/data/townQuests";
 import { SCENE_ASSETS } from "@/data/sceneData";
 import { audioEngine } from "@/lib/audio";
 import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
@@ -22,6 +37,16 @@ interface SideScrollExpeditionModalProps {
   unlockedWormDig?: boolean;
   normalWorms?: number;
   goldenWorms?: number;
+  canQuickSkip?: boolean;
+  forceGoldenBoss?: boolean;
+  initialMapIndexOverride?: number | undefined;
+  initialSpawnXOverride?: number | undefined;
+  autoStartKaiBoss?: boolean | undefined;
+  hasVisitedVillage?: boolean;
+  townQuestState?: TownQuestState;
+  onUpdateTownQuest?: (updater: (prev: TownQuestState) => TownQuestState) => void;
+  onEnterVillage?: () => void;
+  onGoldenBossResult?: (encountered: boolean) => void;
   onCollectWorm?: (kind: "normal" | "golden") => void;
   onArriveScene: (targetScene: SceneId) => void;
 }
@@ -284,26 +309,48 @@ export function SideScrollExpeditionModal({
   unlockedWormDig = false,
   normalWorms = 0,
   goldenWorms = 0,
+  canQuickSkip = true,
+  forceGoldenBoss = false,
+  initialMapIndexOverride,
+  initialSpawnXOverride,
+  autoStartKaiBoss = false,
+  hasVisitedVillage = false,
+  townQuestState = INITIAL_TOWN_QUEST_STATE,
+  onUpdateTownQuest,
+  onEnterVillage,
+  onGoldenBossResult,
   onCollectWorm,
   onArriveScene,
 }: SideScrollExpeditionModalProps) {
-  const initialMapIndex: 0 | 1 = entrySide === "b" ? 1 : 0;
+  const initialMapIndex =
+    initialMapIndexOverride ?? (entrySide === "b" ? route.maps.length - 1 : 0);
   const initialSpawnX =
-    entrySide === "b" ? route.spawnFromB : route.spawnFromA;
-  const initialMap = route.maps[initialMapIndex];
+    initialSpawnXOverride ??
+    (entrySide === "b" ? route.spawnFromB : route.spawnFromA);
+  const initialMap = route.maps[initialMapIndex]!;
   const initialBanner =
     entrySide === "b"
       ? `${initialMap.indexLabel} · ${initialMap.name} — 往左穿過傳點前往「${route.sceneALabel}」！`
       : `${initialMap.indexLabel} · ${initialMap.name} — 擊退阻路魔物並穿過右側傳點前往「${route.sceneBLabel}」！`;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [mapIndex, setMapIndex] = useState<0 | 1>(initialMapIndex);
+  const [mapIndex, setMapIndex] = useState<number>(initialMapIndex);
   const [spawnX, setSpawnX] = useState<number>(initialSpawnX);
   const [mapVersion, setMapVersion] = useState(0);
   const [warping, setWarping] = useState(false);
   const [hp, setHp] = useState(MAX_HP);
   const [killsTotal, setKillsTotal] = useState(0);
   const [nearbyPortal, setNearbyPortal] = useState<PortalDef | null>(null);
+  const [nearbyNpc, setNearbyNpc] = useState<VillageNpcDef | null>(null);
+  const [activeNpcDialog, setActiveNpcDialog] = useState<{
+    npc: VillageNpcDef;
+    lineIndex: number;
+  } | null>(null);
+  const activeNpcDialogRef = useRef(activeNpcDialog);
+  activeNpcDialogRef.current = activeNpcDialog;
+  const talkedSimonRef = useRef(townQuestState.talkedSimon);
+  talkedSimonRef.current = townQuestState.talkedSimon;
+  const autoStartKaiRef = useRef(autoStartKaiBoss);
   const [bannerText, setBannerText] = useState<string>(initialBanner);
   const [minimapState, setMinimapState] = useState<{
     playerPct: number;
@@ -329,6 +376,64 @@ export function SideScrollExpeditionModal({
     skillLabel: string;
     filling?: boolean;
   } | null>(null);
+  const [silentBossDefeated, setSilentBossDefeated] = useState(
+    Boolean(townQuestState.swordsmanDueled),
+  );
+  const [questPanelOpen, setQuestPanelOpen] = useState(true);
+  const silentBossDefeatedRef = useRef(silentBossDefeated);
+  silentBossDefeatedRef.current = silentBossDefeated;
+  const onUpdateTownQuestRef = useRef(onUpdateTownQuest);
+  onUpdateTownQuestRef.current = onUpdateTownQuest;
+  const startNpcConversation = useCallback((npc: VillageNpcDef) => {
+    audioEngine.playWoodTap();
+    setActiveNpcDialog({ npc, lineIndex: 0 });
+    onUpdateTownQuestRef.current?.((prev) => {
+      if (npc.id === "npc-hunter-baron" && !prev.talkedBaron) {
+        return { ...prev, talkedBaron: true };
+      }
+      if (
+        (npc.id === "npc-peddler-gray" || npc.id === "npc-warrior-gar") &&
+        !prev.talkedMarketWitness
+      ) {
+        return { ...prev, talkedMarketWitness: true };
+      }
+      if (
+        (npc.id === "npc-grandma-martha" || npc.id === "npc-girl-ciel") &&
+        !prev.talkedSquareWitness
+      ) {
+        return { ...prev, talkedSquareWitness: true };
+      }
+      if (npc.id === "npc-gloves-simon" && !prev.talkedSimon) {
+        return { ...prev, talkedSimon: true };
+      }
+      if (npc.id === "npc-postman-wayne" && !prev.talkedPostman) {
+        return { ...prev, talkedPostman: true };
+      }
+      if (
+        npc.id === "npc-healer-lena" &&
+        prev.talkedPostman &&
+        !prev.talkedHealerAfterPostman
+      ) {
+        return { ...prev, talkedHealerAfterPostman: true };
+      }
+      if (
+        npc.id === "npc-boy-di" &&
+        prev.talkedPostman &&
+        !prev.talkedBoyAfterPostman
+      ) {
+        return { ...prev, talkedBoyAfterPostman: true };
+      }
+      return prev;
+    });
+  }, []);
+  const startNpcConversationRef = useRef(startNpcConversation);
+  startNpcConversationRef.current = startNpcConversation;
+  const startSilentBossRef = useRef<(() => void) | null>(null);
+  const [silentBossHud, setSilentBossHud] = useState<{
+    hp: number;
+    maxHp: number;
+    skillLabel: string;
+  } | null>(null);
   const [bossIntroLetterbox, setBossIntroLetterbox] = useState(false);
   const [bossIntroDialogue, setBossIntroDialogue] = useState<string | null>(null);
   const [bossScreenQuake, setBossScreenQuake] = useState(false);
@@ -347,6 +452,10 @@ export function SideScrollExpeditionModal({
   onArriveRef.current = onArriveScene;
   const onCollectWormRef = useRef(onCollectWorm);
   onCollectWormRef.current = onCollectWorm;
+  const onEnterVillageRef = useRef(onEnterVillage);
+  onEnterVillageRef.current = onEnterVillage;
+  const hasVisitedVillageRef = useRef(hasVisitedVillage);
+  hasVisitedVillageRef.current = hasVisitedVillage;
   const timeOfDayRef = useRef(timeOfDay);
   timeOfDayRef.current = timeOfDay;
 
@@ -382,6 +491,7 @@ export function SideScrollExpeditionModal({
           return;
         }
         const nextCfg = route.maps[tgt.mapIndex];
+        if (!nextCfg) return;
         exploredRef.current =
           tgt.spawnX > nextCfg.worldWidth / 2
             ? { minPct: 78, maxPct: 100 }
@@ -389,7 +499,16 @@ export function SideScrollExpeditionModal({
         setMapIndex(tgt.mapIndex);
         setSpawnX(tgt.spawnX);
         setNearbyPortal(null);
-        setBannerText(`${nextCfg.indexLabel} · ${nextCfg.name}`);
+        setNearbyNpc(null);
+        setActiveNpcDialog(null);
+        setSilentBossHud(null);
+        setBannerText(
+          nextCfg.isSafeZone
+            ? timeOfDayRef.current === "night"
+              ? `${nextCfg.indexLabel} · ${nextCfg.name} — 🌙 夜晚降臨：未至者遊魂正侵擾村鎮，擊退遊魂守護村民！`
+              : `${nextCfg.indexLabel} · ${nextCfg.name}（白晝安全區）— 沿著村鎮街道與村民交談，發掘隱藏的輪迴真相`
+            : `${nextCfg.indexLabel} · ${nextCfg.name}`,
+        );
         setMapReveal({
           id: Date.now() + Math.random(),
           variant: "area",
@@ -407,8 +526,35 @@ export function SideScrollExpeditionModal({
   const triggerPortalRef = useRef(triggerPortal);
   triggerPortalRef.current = triggerPortal;
 
-  const mapConfig = route.maps[mapIndex];
-  const goldenBossRolledRef = useRef<boolean>(Math.random() < 0.18);
+  const mapConfig = route.maps[mapIndex] ?? route.maps[0]!;
+  const goldenBossRolledRef = useRef<boolean>(
+    forceGoldenBoss || Math.random() < 0.18,
+  );
+  const reportedBossRef = useRef(false);
+  const virtualActionRef = useRef<{
+    left: boolean;
+    right: boolean;
+    jump: () => void;
+    attack: () => void;
+    dash: () => void;
+  }>({
+    left: false,
+    right: false,
+    jump: () => {},
+    attack: () => {},
+    dash: () => {},
+  });
+
+  useEffect(() => {
+    if (
+      !reportedBossRef.current &&
+      unlockedWormDig &&
+      (route.id === "crossroads-lake" || route.id === "crossroads-grave")
+    ) {
+      reportedBossRef.current = true;
+      onGoldenBossResult?.(goldenBossRolledRef.current);
+    }
+  }, [onGoldenBossResult, route.id, unlockedWormDig]);
   const isNightMode = timeOfDay === "night";
   const isEnemyEligible = (e: EnemySpawnDef) =>
     (isNightMode
@@ -421,9 +567,10 @@ export function SideScrollExpeditionModal({
       : !e.nightOnly) &&
     (!e.requiresWormUnlock || unlockedWormDig) &&
     (e.kind !== "goldenWorm" || goldenBossRolledRef.current);
-  const totalExpeditionMonsters =
-    route.maps[0].enemies.filter(isEnemyEligible).length +
-    route.maps[1].enemies.filter(isEnemyEligible).length;
+  const totalExpeditionMonsters = route.maps.reduce(
+    (sum, m) => sum + m.enemies.filter(isEnemyEligible).length,
+    0,
+  );
 
   const handleRestartExpedition = () => {
     audioEngine.playWoodTap();
@@ -451,9 +598,14 @@ export function SideScrollExpeditionModal({
     canvas.width = LOGICAL_W * dpr;
     canvas.height = LOGICAL_H * dpr;
     warpingRef.current = false;
+    setWarping(false);
     canvas.focus({ preventScroll: true });
 
-    const rawCfg = route.maps[mapIndex];
+    const rawCfg = route.maps[mapIndex] ?? route.maps[0]!;
+    if (rawCfg.isSafeZone) {
+      hasVisitedVillageRef.current = true;
+      onEnterVillageRef.current?.();
+    }
     const goldenBossDef =
       unlockedWormDig && goldenBossRolledRef.current
         ? rawCfg.enemies.find(
@@ -504,6 +656,20 @@ export function SideScrollExpeditionModal({
       bgNightImg.src = cfg.backdropNight;
     }
 
+    const npcImages = new Map<string, HTMLImageElement>();
+    for (const npc of cfg.npcs ?? []) {
+      const ni = new Image();
+      ni.src = npc.sprite;
+      npcImages.set(npc.id, ni);
+    }
+
+    const buildingImages = new Map<string, HTMLImageElement>();
+    for (const bldg of cfg.buildings ?? []) {
+      const bi = new Image();
+      bi.src = bldg.sprite;
+      buildingImages.set(bldg.id, bi);
+    }
+
     const imgPlayer = new Image();
     imgPlayer.src =
       playerGender === "girl"
@@ -538,12 +704,16 @@ export function SideScrollExpeditionModal({
 
     const imgPortalSheet = new Image();
     imgPortalSheet.src = SCENE_ASSETS.expeditionPortalSheet;
+    const imgVillagePortal = new Image();
+    imgVillagePortal.src = SCENE_ASSETS.villagePortalGate;
 
     const imgIceFloor = new Image();
     imgIceFloor.src = SCENE_ASSETS.bossIceFloor;
 
     const imgGoldenFloor = new Image();
     imgGoldenFloor.src = SCENE_ASSETS.goldenWormFloor;
+    const imgVillageFloor = new Image();
+    imgVillageFloor.src = SCENE_ASSETS.villageStreetFloor;
 
     const imgEarthworm = new Image();
     imgEarthworm.src = SCENE_ASSETS.earthworm;
@@ -579,6 +749,42 @@ export function SideScrollExpeditionModal({
     imgGoldenNeedles.src = SCENE_ASSETS.goldenWormNeedlesSheet;
     const imgGoldenWhirlwind = new Image();
     imgGoldenWhirlwind.src = SCENE_ASSETS.goldenWormWhirlwindSheet;
+    const imgSilentBoss = new Image();
+    imgSilentBoss.src = SCENE_ASSETS.bossSilentSwordsman;
+    const imgSwordIdle = new Image();
+    imgSwordIdle.src = SCENE_ASSETS.bossSwordIdleSheet;
+    const imgSwordWalk = new Image();
+    imgSwordWalk.src = SCENE_ASSETS.bossSwordWalkSheet;
+    const imgSwordRun = new Image();
+    imgSwordRun.src = SCENE_ASSETS.bossSwordRunSheet;
+    const imgSwordThrust = new Image();
+    imgSwordThrust.src = SCENE_ASSETS.bossSwordThrustSheet;
+    const imgSwordCleave = new Image();
+    imgSwordCleave.src = SCENE_ASSETS.bossSwordCleaveSheet;
+    const imgSwordSweep = new Image();
+    imgSwordSweep.src = SCENE_ASSETS.bossSwordSweepSheet;
+    const imgSwordFrostquake = new Image();
+    imgSwordFrostquake.src = SCENE_ASSETS.bossSwordFrostquakeSheet;
+    const imgSwordCrescent = new Image();
+    imgSwordCrescent.src = SCENE_ASSETS.bossSwordCrescentSheet;
+    const imgSwordLightning = new Image();
+    imgSwordLightning.src = SCENE_ASSETS.bossSwordLightningSheet;
+    const imgSwordUltimate = new Image();
+    imgSwordUltimate.src = SCENE_ASSETS.bossSwordUltimateSheet;
+    const imgFxIceComet = new Image();
+    imgFxIceComet.src = SCENE_ASSETS.fxIceCometOrbSheet;
+    const imgFxIceSpike = new Image();
+    imgFxIceSpike.src = SCENE_ASSETS.fxIceSpikeSheet;
+    const imgFxKaiCrescent = new Image();
+    imgFxKaiCrescent.src = SCENE_ASSETS.fxKaiCrescentSlash;
+    const imgFxKaiFlying = new Image();
+    imgFxKaiFlying.src = SCENE_ASSETS.fxKaiFlyingSlash;
+    const imgFxKaiSoulOrb = new Image();
+    imgFxKaiSoulOrb.src = SCENE_ASSETS.fxKaiSoulOrb;
+    const imgFxGoldStarburst = new Image();
+    imgFxGoldStarburst.src = SCENE_ASSETS.fxGoldFrostStarburstSheet;
+    const imgFxGoldFirework = new Image();
+    imgFxGoldFirework.src = SCENE_ASSETS.fxGoldFireworkBurstSheet;
 
     const imgMobCaterpillar = new Image();
     imgMobCaterpillar.src = SCENE_ASSETS.mobCaterpillarSheet;
@@ -692,6 +898,7 @@ export function SideScrollExpeditionModal({
       shakeTime = 2.1;
       shakeAmp = 11.5;
       audioEngine.playDoorPush();
+      audioEngine.playBgm("sento2", { fadeInMs: 650, fadeOutMs: 600 });
     } else {
       setBossIntroLetterbox(false);
       setBossIntroDialogue(null);
@@ -804,6 +1011,22 @@ export function SideScrollExpeditionModal({
         if (!isBossSummon) {
           defeatedIdsRef.current.add(en.id);
           setKillsTotal(defeatedIdsRef.current.size);
+          if (route.id === "forest-crossroads") {
+            if (!cfg.isSafeZone) {
+              onUpdateTownQuestRef.current?.((prev) => ({
+                ...prev,
+                outerHuntedCount: prev.outerHuntedCount + 1,
+              }));
+            } else if (
+              timeOfDayRef.current === "night" &&
+              (en.kind === "wraith" || en.kind === "lanternWisp")
+            ) {
+              onUpdateTownQuestRef.current?.((prev) => ({
+                ...prev,
+                nightDefendedCount: prev.nightDefendedCount + 1,
+              }));
+            }
+          }
         }
         audioEngine.playFindChime(defeatedIdsRef.current.size);
         const isBossOrElite =
@@ -844,6 +1067,11 @@ export function SideScrollExpeditionModal({
         } else if (en.kind === "goldenWorm") {
           onCollectWormRef.current?.("golden");
           audioEngine.playCompleteFanfare();
+          const restoreTrack =
+            route.id === "canyon-cave" || route.id === "crossroads-grave"
+              ? "fukakukuraiido"
+              : "fjordnosundakaze";
+          audioEngine.playBgm(restoreTrack, { fadeInMs: 1100, fadeOutMs: 800 });
           for (const other of enemies) {
             if (other.alive && other.id.startsWith("boss-beetle-")) {
               other.alive = false;
@@ -949,6 +1177,15 @@ export function SideScrollExpeditionModal({
       audioEngine.playJump();
 
       let hitAny = false;
+      if (silentBoss && silentBoss.active) {
+        if (
+          Math.abs(silentBoss.x - slashCenterX) <= 102 &&
+          Math.abs(player.y - silentBoss.y) <= 130
+        ) {
+          damageSilentBoss(isFinisher ? 34 : 22, player.facing);
+          hitAny = true;
+        }
+      }
       for (const en of enemies) {
         if (!en.alive) continue;
         const ex = en.x;
@@ -1004,16 +1241,226 @@ export function SideScrollExpeditionModal({
       if (hpRef.current <= 0) {
         hpRef.current = MAX_HP;
         setHp(MAX_HP);
-        player.x = effectiveSpawnX;
-        player.y = cfg.groundY;
-        player.vx = 0;
-        player.vy = 0;
-        player.invuln = 1.4;
-        setBannerText("體力耗盡，已由暖光傳回本區入口傳點！");
+        if (silentBoss?.active) {
+          silentBoss.active = false;
+          silentBoss.bolts.length = 0;
+          setSilentBossHud(null);
+          player.x = 760;
+          player.y = cfg.groundY;
+          player.vx = 0;
+          player.vy = 0;
+          player.invuln = 1.6;
+          setBannerText("體力耗盡，已於殘鐘祈願所重整狀態！可再次與沉默的劍士對話挑戰。");
+        } else if (
+          route.id === "forest-crossroads" &&
+          hasVisitedVillageRef.current &&
+          route.maps[3]
+        ) {
+          if (mapIndex === 3) {
+            player.x = 720;
+            player.y = cfg.groundY;
+            player.vx = 0;
+            player.vy = 0;
+            player.invuln = 1.6;
+            setBannerText("體力耗盡，已由霜鐘村的暖光傳回村中廣場重生！");
+          } else {
+            warpingRef.current = true;
+            setWarping(true);
+            setNearbyPortal(null);
+            setNearbyNpc(null);
+            setActiveNpcDialog(null);
+            setSilentBossHud(null);
+            setMapIndex(3);
+            setSpawnX(720);
+            setBannerText("體力耗盡，已由霜鐘村的暖光傳回村中廣場重生！");
+          }
+        } else {
+          player.x = effectiveSpawnX;
+          player.y = cfg.groundY;
+          player.vx = 0;
+          player.vy = 0;
+          player.invuln = 1.4;
+          setBannerText("體力耗盡，已由暖光傳回本區入口傳點！");
+        }
       }
     };
 
     let activePortalLocal: PortalDef | null = null;
+    let activeNpcLocal: VillageNpcDef | null = null;
+
+    type SilentBossAction =
+      | "idle"
+      | "walk"
+      | "run"
+      | "thrust"
+      | "cleave"
+      | "sweep"
+      | "frostquake"
+      | "crescent"
+      | "lightning"
+      | "ultimate";
+
+    const SILENT_SKILL_LABELS: Record<SilentBossAction, string> = {
+      idle: "沉默對峙",
+      walk: "緩步逼近",
+      run: "疾奔追擊",
+      thrust: "聖屬性・蓄能聖刺",
+      cleave: "物理・雙手重劈",
+      sweep: "物理・低身迴旋斬",
+      frostquake: "魔法・霜棘破地",
+      crescent: "魔法・弦月劍氣",
+      lightning: "魔法・紫電落雷",
+      ultimate: "大招・終式・天劍裁決",
+    };
+
+    interface SilentBossState {
+      active: boolean;
+      x: number;
+      y: number;
+      facing: 1 | -1;
+      hp: number;
+      maxHp: number;
+      hitFlash: number;
+      cooldown: number;
+      action: SilentBossAction;
+      lastSkill: SilentBossAction;
+      skillCount: number;
+      actionTimer: number;
+      actionDur: number;
+      didStrike: boolean;
+      dashVx: number;
+      spikeXs: number[];
+      spikeWarn: number;
+      spikeActive: number;
+      lightningXs: number[];
+      lightningWarn: number;
+      lightningActive: number;
+      judgementXs: number[];
+      judgementWarn: number;
+      judgementActive: number;
+      bolts: Array<{
+        x: number;
+        y: number;
+        vx: number;
+        vy: number;
+        life: number;
+        kind: "crescent" | "flying" | "soulOrb";
+      }>;
+    }
+    let silentBoss: SilentBossState | null = null;
+
+    const damageSilentBoss = (dmg: number, knockDir: number) => {
+      if (!silentBoss || !silentBoss.active) return;
+      silentBoss.hp = Math.max(0, silentBoss.hp - dmg);
+      silentBoss.hitFlash = 0.14;
+      if (silentBoss.action !== "ultimate") {
+        silentBoss.x = Math.max(
+          160,
+          Math.min(cfg.worldWidth - 160, silentBoss.x + knockDir * 8),
+        );
+      }
+      emitSparks(silentBoss.x, silentBoss.y - 75, "#7dd3fc", 10);
+      popups.push({
+        x: silentBoss.x + (Math.random() - 0.5) * 20,
+        y: silentBoss.y - 145,
+        vy: -70,
+        text: `-${dmg}`,
+        color: "#bae6fd",
+        life: 0.6,
+      });
+      setSilentBossHud({
+        hp: silentBoss.hp,
+        maxHp: silentBoss.maxHp,
+        skillLabel: SILENT_SKILL_LABELS[silentBoss.action],
+      });
+      if (silentBoss.hp <= 0) {
+        silentBoss.active = false;
+        silentBoss.bolts.length = 0;
+        silentBossDefeatedRef.current = true;
+        setSilentBossDefeated(true);
+        setSilentBossHud(null);
+        onUpdateTownQuestRef.current?.((prev) => ({
+          ...prev,
+          swordsmanDueled: true,
+        }));
+        audioEngine.playCompleteFanfare();
+        triggerShake(10, 0.45);
+        emitSparks(silentBoss.x, silentBoss.y - 80, "#bae6fd", 36);
+        emitSparks(silentBoss.x, silentBoss.y - 80, "#fde047", 24);
+        setBannerText(
+          "★ 決鬥勝出！你沒有揮下最後一劍——負罪之劍・凱收劍立誓守夜（獲得：冰紋斷鞘的誓約）",
+        );
+        for (let k = 0; k < 3; k += 1) {
+          orbs.push({
+            x: silentBoss.x + (k - 1) * 34,
+            y: silentBoss.y - 38,
+            vy: -220 - k * 30,
+            life: 14,
+          });
+        }
+      }
+    };
+
+      startSilentBossRef.current = () => {
+        if (silentBossDefeatedRef.current) return;
+        activeNpcLocal = null;
+        setNearbyNpc(null);
+        activePortalLocal = null;
+        setNearbyPortal(null);
+        for (const npc of cfg.npcs ?? []) {
+          if (!npc.isHiddenBossTrigger) {
+            emitSparks(npc.x, npc.y - 45, "#e2e8f0", 10);
+          }
+        }
+      silentBoss = {
+        active: true,
+        x: 1290,
+        y: cfg.groundY,
+        facing: player.x < 1290 ? -1 : 1,
+        hp: 520,
+        maxHp: 520,
+        hitFlash: 0,
+        cooldown: 0.85,
+        action: "idle",
+        lastSkill: "idle",
+        skillCount: 0,
+        actionTimer: 0,
+        actionDur: 1.2,
+        didStrike: false,
+        dashVx: 0,
+        spikeXs: [],
+        spikeWarn: 0,
+        spikeActive: 0,
+        lightningXs: [],
+        lightningWarn: 0,
+        lightningActive: 0,
+        judgementXs: [],
+        judgementWarn: 0,
+        judgementActive: 0,
+        bolts: [],
+      };
+      audioEngine.playDoorSlam();
+      triggerShake(9, 0.4);
+      setSilentBossHud({
+        hp: 520,
+        maxHp: 520,
+        skillLabel: "拔劍警戒",
+      });
+      setBossTitleReveal({
+        id: Date.now() + Math.random(),
+        variant: "boss",
+        eyebrow: "村莊隱藏 BOSS · GUILTY BLADE",
+        title: "負罪之劍・凱",
+        subtitle: "GUILTY BLADE · KAI",
+      });
+    };
+
+    if (autoStartKaiRef.current && rawCfg.id === "fc-village-shrine") {
+      autoStartKaiRef.current = false;
+      window.setTimeout(() => {
+        startSilentBossRef.current?.();
+      }, 60);
+    }
 
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
@@ -1059,7 +1506,27 @@ export function SideScrollExpeditionModal({
         (code === "KeyE" || code === "KeyF" || code === "Enter") &&
         !e.repeat
       ) {
-        if (activePortalLocal) {
+        if (activeNpcDialogRef.current) {
+          audioEngine.playWoodTap();
+          setActiveNpcDialog((prev) => {
+            if (!prev) return null;
+            if (prev.npc.isHiddenBossTrigger && silentBossDefeatedRef.current) {
+              return null;
+            }
+            const activeLines =
+              prev.npc.isHiddenBossTrigger &&
+              !talkedSimonRef.current &&
+              prev.npc.dismissiveLines
+                ? prev.npc.dismissiveLines
+                : prev.npc.lines;
+            if (prev.lineIndex + 1 < activeLines.length) {
+              return { ...prev, lineIndex: prev.lineIndex + 1 };
+            }
+            return null;
+          });
+        } else if (activeNpcLocal) {
+          startNpcConversationRef.current(activeNpcLocal);
+        } else if (activePortalLocal) {
           triggerPortalRef.current(activePortalLocal);
         }
       }
@@ -1110,6 +1577,14 @@ export function SideScrollExpeditionModal({
     document.addEventListener("visibilitychange", onVisibilityChange);
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("contextmenu", onContextMenu);
+
+    virtualActionRef.current.jump = () => {
+      if (bossCutsceneTargetX === null) {
+        player.jumpBuffer = 0.13;
+      }
+    };
+    virtualActionRef.current.attack = performAttack;
+    virtualActionRef.current.dash = performDash;
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -1184,7 +1659,8 @@ export function SideScrollExpeditionModal({
       const goldenBossAlive = enemies.find(
         (e) => e.alive && e.kind === "goldenWorm",
       );
-      const isBossArenaSealed = Boolean(goldenBossAlive);
+      const isBossArenaSealed =
+        Boolean(goldenBossAlive) || Boolean(silentBoss?.active);
 
       if (bossIntroStage !== "none" && bossIntroStage !== "done" && goldenBossAlive) {
         bossIntroElapsed += rawDt;
@@ -1303,8 +1779,20 @@ export function SideScrollExpeditionModal({
           });
         } else {
           let dir = 0;
-          if (keys.has("KeyA") || keys.has("ArrowLeft")) dir -= 1;
-          if (keys.has("KeyD") || keys.has("ArrowRight")) dir += 1;
+          if (
+            keys.has("KeyA") ||
+            keys.has("ArrowLeft") ||
+            virtualActionRef.current.left
+          ) {
+            dir -= 1;
+          }
+          if (
+            keys.has("KeyD") ||
+            keys.has("ArrowRight") ||
+            virtualActionRef.current.right
+          ) {
+            dir += 1;
+          }
 
           if (dir !== 0) {
             player.facing = dir > 0 ? 1 : -1;
@@ -1406,6 +1894,20 @@ export function SideScrollExpeditionModal({
           activePortalLocal = foundPortal;
           setNearbyPortal(foundPortal);
         }
+
+        let foundNpc: VillageNpcDef | null = null;
+        if (!silentBoss?.active) {
+          for (const npc of cfg.npcs ?? []) {
+            if (Math.abs(player.x - npc.x) <= 95 && Math.abs(player.y - npc.y) <= 95) {
+              foundNpc = npc;
+              break;
+            }
+          }
+        }
+        if (foundNpc?.id !== activeNpcLocal?.id) {
+          activeNpcLocal = foundNpc;
+          setNearbyNpc(foundNpc);
+        }
       }
 
       // 2. Camera Follow (pans to Boss during intro cutscene)
@@ -1426,8 +1928,17 @@ export function SideScrollExpeditionModal({
         b.life -= dt;
 
         let consumed = false;
+        if (silentBoss && silentBoss.active) {
+          if (
+            Math.abs(b.x - silentBoss.x) <= 58 &&
+            Math.abs(b.y - (silentBoss.y - 75)) <= 85
+          ) {
+            damageSilentBoss(b.damage, b.vx >= 0 ? 1 : -1);
+            consumed = true;
+          }
+        }
         for (const en of enemies) {
-          if (!en.alive) continue;
+          if (consumed || !en.alive) continue;
           if (
             Math.abs(b.x - en.x) <= en.w * 0.55 + 12 &&
             Math.abs(b.y - (en.y - en.h * 0.5)) <= en.h * 0.55 + 12
@@ -1866,6 +2377,308 @@ export function SideScrollExpeditionModal({
         }
       }
 
+      // 4c. Silent Magic Swordsman Hidden Boss AI (10 animations + 7 skills)
+      if (silentBoss && silentBoss.active) {
+        const sb = silentBoss;
+        if (sb.hitFlash > 0) sb.hitFlash = Math.max(0, sb.hitFlash - dt);
+
+        // Update Ice Spikes (霜棘破地) — wide 230px spacing so player fits comfortably in gaps
+        if (sb.spikeWarn > 0) {
+          sb.spikeWarn -= dt;
+          if (sb.spikeWarn <= 0) {
+            sb.spikeActive = 0.65;
+            audioEngine.playDoorSlam();
+            triggerShake(7, 0.25);
+          }
+        } else if (sb.spikeActive > 0) {
+          sb.spikeActive -= dt;
+          for (const sx of sb.spikeXs) {
+            if (Math.abs(player.x - sx) <= 34 && player.y >= cfg.groundY - 180) {
+              damagePlayer(player.x >= sx ? 1 : -1);
+            }
+          }
+        }
+
+        // Update Purple Lightning (紫電落雷) — wide 240px spacing
+        if (sb.lightningWarn > 0) {
+          sb.lightningWarn -= dt;
+          if (sb.lightningWarn <= 0) {
+            sb.lightningActive = 0.36;
+            audioEngine.playDoorSlam();
+            triggerShake(8, 0.25);
+            for (const lx of sb.lightningXs) {
+              emitSparks(lx, cfg.groundY - 40, "#c084fc", 16);
+            }
+          }
+        } else if (sb.lightningActive > 0) {
+          sb.lightningActive -= dt;
+          for (const lx of sb.lightningXs) {
+            if (Math.abs(player.x - lx) <= 34) {
+              damagePlayer(player.x >= lx ? 1 : -1);
+            }
+          }
+        }
+
+        // Update Ultimate Judgement Pillars (終式・天劍裁決) — 250px spacing with clear safe zones
+        if (sb.judgementWarn > 0) {
+          sb.judgementWarn -= dt;
+          if (sb.judgementWarn <= 0) {
+            sb.judgementActive = 0.55;
+            audioEngine.playDoorSlam();
+            triggerShake(12, 0.45);
+            for (const jx of sb.judgementXs) {
+              emitSparks(jx, cfg.groundY - 30, "#7dd3fc", 18);
+            }
+          }
+        } else if (sb.judgementActive > 0) {
+          sb.judgementActive -= dt;
+          for (const jx of sb.judgementXs) {
+            if (Math.abs(player.x - jx) <= 38) {
+              damagePlayer(player.x >= jx ? 1 : -1);
+            }
+          }
+        }
+
+        const isLocomotion =
+          sb.action === "idle" || sb.action === "walk" || sb.action === "run";
+        if (isLocomotion) {
+          sb.facing = player.x < sb.x ? -1 : 1;
+          const dist = Math.abs(player.x - sb.x);
+          if (dist > 340) {
+            sb.action = "run";
+            sb.x += sb.facing * 310 * dt;
+          } else if (dist > 165) {
+            sb.action = "walk";
+            sb.x += sb.facing * 130 * dt;
+          } else {
+            sb.action = "idle";
+          }
+          sb.x = Math.max(130, Math.min(cfg.worldWidth - 130, sb.x));
+
+          sb.cooldown -= dt;
+          if (sb.cooldown <= 0) {
+            sb.skillCount += 1;
+            const useUltimate =
+              sb.skillCount % 5 === 0 ||
+              (sb.hp <= sb.maxHp * 0.5 && sb.lastSkill !== "ultimate" && sb.skillCount % 3 === 0);
+            let nextAct: SilentBossAction = "crescent";
+            if (useUltimate) {
+              nextAct = "ultimate";
+            } else {
+              const pool: SilentBossAction[] =
+                dist < 220
+                  ? ["thrust", "cleave", "sweep", "frostquake", "lightning"]
+                  : ["thrust", "crescent", "frostquake", "lightning"];
+              const filtered = pool.filter((p) => p !== sb.lastSkill);
+              nextAct =
+                filtered[Math.floor(Math.random() * filtered.length)] ?? "crescent";
+            }
+            sb.lastSkill = nextAct;
+            sb.action = nextAct;
+            sb.actionTimer = 0;
+            sb.actionDur =
+              nextAct === "thrust"
+                ? 0.95
+                : nextAct === "cleave"
+                  ? 0.8
+                  : nextAct === "sweep"
+                    ? 0.72
+                    : nextAct === "frostquake"
+                      ? 0.8
+                      : nextAct === "crescent"
+                        ? 0.72
+                        : nextAct === "lightning"
+                          ? 0.8
+                          : 1.56;
+            sb.didStrike = false;
+            sb.facing = player.x < sb.x ? -1 : 1;
+            sb.dashVx = 0;
+            setSilentBossHud({
+              hp: sb.hp,
+              maxHp: sb.maxHp,
+              skillLabel: SILENT_SKILL_LABELS[nextAct],
+            });
+          }
+        } else {
+          sb.actionTimer += dt;
+          const prog = sb.actionTimer / sb.actionDur;
+          if (sb.action === "thrust") {
+            if (!sb.didStrike && Math.random() < 0.7) {
+              emitSparks(
+                sb.x + sb.facing * 20 + (Math.random() - 0.5) * 46,
+                sb.y - 60 + (Math.random() - 0.5) * 38,
+                Math.random() < 0.55 ? "#fde047" : "#ffffff",
+                1,
+              );
+            }
+            if (prog >= 0.44 && !sb.didStrike) {
+              sb.didStrike = true;
+              sb.dashVx = sb.facing * 920;
+              audioEngine.playDoorMonsterOpen();
+              triggerShake(6, 0.2);
+              spawnHitRing(sb.x, sb.y - 58, 130, "#fde047", 0.35, true);
+              emitSparks(sb.x, sb.y - 62, "#fde047", 24);
+              emitSparks(sb.x, sb.y - 62, "#ffffff", 16);
+            }
+            if (sb.didStrike && prog < 0.84) {
+              sb.x = Math.max(120, Math.min(cfg.worldWidth - 120, sb.x + sb.dashVx * dt));
+              if (Math.random() < 0.85) {
+                emitSparks(sb.x - sb.facing * 12, sb.y - 58, "#fef08a", 2);
+              }
+              if (Math.abs(player.x - sb.x) <= 82 && Math.abs(player.y - sb.y) <= 95) {
+                damagePlayer(sb.facing);
+              }
+            }
+            if (sb.didStrike && prog >= 0.84 && sb.dashVx !== 0) {
+              sb.dashVx = 0;
+              triggerShake(5, 0.18);
+              audioEngine.playDoorSlam();
+              const burstX = Math.max(
+                120,
+                Math.min(cfg.worldWidth - 120, sb.x + sb.facing * 48),
+              );
+              spawnHitRing(burstX, sb.y - 58, 165, "#fef08a", 0.42, true);
+              emitSparks(burstX, sb.y - 58, "#fde047", 28);
+              emitSparks(burstX, sb.y - 58, "#ffffff", 18);
+              if (Math.abs(player.x - burstX) <= 95 && Math.abs(player.y - sb.y) <= 105) {
+                damagePlayer(player.x >= sb.x ? 1 : -1);
+              }
+            }
+          } else if (sb.action === "cleave") {
+            if (prog >= 0.48 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorSlam();
+              triggerShake(7, 0.22);
+              const hitX = sb.x + sb.facing * 72;
+              emitSparks(hitX, sb.y - 24, "#7dd3fc", 20);
+              sb.bolts.push({
+                x: sb.x + sb.facing * 52,
+                y: sb.y - 46,
+                vx: sb.facing * 510,
+                vy: 0,
+                life: 2.0,
+                kind: "crescent",
+              });
+              if (Math.abs(player.x - hitX) <= 105 && Math.abs(player.y - sb.y) <= 105) {
+                damagePlayer(sb.facing);
+              }
+            }
+          } else if (sb.action === "sweep") {
+            if (prog >= 0.42 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorPush();
+              emitSparks(sb.x, sb.y - 34, "#bae6fd", 20);
+              for (const dir of [-1, 1] as const) {
+                sb.bolts.push({
+                  x: sb.x + dir * 48,
+                  y: sb.y - 42,
+                  vx: dir * 460,
+                  vy: 0,
+                  life: 1.9,
+                  kind: "crescent",
+                });
+              }
+              if (Math.abs(player.x - sb.x) <= 135 && Math.abs(player.y - sb.y) <= 78) {
+                damagePlayer(player.x >= sb.x ? 1 : -1);
+              }
+            }
+          } else if (sb.action === "frostquake") {
+            if (prog >= 0.4 && !sb.didStrike) {
+              sb.didStrike = true;
+              const center = Math.max(360, Math.min(cfg.worldWidth - 360, player.x));
+              sb.spikeXs = [center - 230, center, center + 230];
+              sb.spikeWarn = 0.72;
+              sb.bolts.push({
+                x: sb.x + sb.facing * 42,
+                y: sb.y - 68,
+                vx: sb.facing * 390,
+                vy: 0,
+                life: 2.4,
+                kind: "soulOrb",
+              });
+            }
+          } else if (sb.action === "crescent") {
+            if (prog >= 0.45 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorPush();
+              for (let k = -1; k <= 1; k += 1) {
+                sb.bolts.push({
+                  x: sb.x + sb.facing * 46,
+                  y: sb.y - 54 + k * 28,
+                  vx: sb.facing * (480 + Math.abs(k) * 35),
+                  vy: k * 34,
+                  life: 2.3,
+                  kind: "flying",
+                });
+              }
+            }
+          } else if (sb.action === "lightning") {
+            if (prog >= 0.42 && !sb.didStrike) {
+              sb.didStrike = true;
+              const center = Math.max(370, Math.min(cfg.worldWidth - 370, player.x));
+              sb.lightningXs = [center - 240, center, center + 240];
+              sb.lightningWarn = 0.68;
+              sb.bolts.push({
+                x: sb.x + sb.facing * 42,
+                y: sb.y - 84,
+                vx: sb.facing * 410,
+                vy: 18,
+                life: 2.3,
+                kind: "soulOrb",
+              });
+            }
+          } else if (sb.action === "ultimate") {
+            if (prog >= 0.46 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorMonsterOpen();
+              const center = Math.max(480, Math.min(cfg.worldWidth - 480, player.x));
+              sb.judgementXs = [
+                center - 360,
+                center - 120,
+                center + 120,
+                center + 360,
+              ];
+              sb.judgementWarn = 0.78;
+              for (const dir of [-1, 1] as const) {
+                sb.bolts.push({
+                  x: sb.x + dir * 40,
+                  y: sb.y - 48,
+                  vx: dir * 440,
+                  vy: 0,
+                  life: 2.4,
+                  kind: "flying",
+                });
+              }
+            }
+          }
+          if (sb.actionTimer >= sb.actionDur) {
+            sb.action = "idle";
+            sb.cooldown = sb.hp <= sb.maxHp * 0.5 ? 0.75 : 0.98;
+            setSilentBossHud({
+              hp: sb.hp,
+              maxHp: sb.maxHp,
+              skillLabel: SILENT_SKILL_LABELS.idle,
+            });
+          }
+        }
+
+        for (let bi = sb.bolts.length - 1; bi >= 0; bi -= 1) {
+          const b = sb.bolts[bi]!;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.life -= dt;
+          if (Math.hypot(player.x - b.x, player.y - 42 - b.y) <= 32) {
+            damagePlayer(b.vx >= 0 ? 1 : -1);
+            emitSparks(b.x, b.y, "#38bdf8", 12);
+            sb.bolts.splice(bi, 1);
+            continue;
+          }
+          if (b.life <= 0 || b.x < 0 || b.x > cfg.worldWidth) {
+            sb.bolts.splice(bi, 1);
+          }
+        }
+      }
+
       // 5. Heal Orbs
       for (let i = orbs.length - 1; i >= 0; i -= 1) {
         const orb = orbs[i]!;
@@ -2029,8 +2842,11 @@ export function SideScrollExpeditionModal({
         const cropY = bgImg.naturalHeight * 0.055;
         const cropW = bgImg.naturalWidth * 0.9;
         const cropH = bgImg.naturalHeight * 0.89;
-        const panSpan = 320;
-        const camRatio = cameraX / Math.max(1, cfg.worldWidth - LOGICAL_W);
+        const panSpan = cfg.worldWidth <= LOGICAL_W ? 0 : 320;
+        const camRatio =
+          cfg.worldWidth <= LOGICAL_W
+            ? 0
+            : cameraX / Math.max(1, cfg.worldWidth - LOGICAL_W);
         const parCam = camRatio * panSpan;
         ctx.save();
         ctx.filter = isNight
@@ -2084,6 +2900,34 @@ export function SideScrollExpeditionModal({
           cfg.worldWidth,
           destH,
         );
+        ctx.restore();
+      } else if (
+        cfg.isSafeZone &&
+        imgVillageFloor.complete &&
+        imgVillageFloor.naturalWidth > 0
+      ) {
+        // Seamless mirror-tiled snow-covered cobblestone street for all village maps
+        ctx.save();
+        ctx.fillStyle = "#2b1e16";
+        ctx.fillRect(0, cfg.groundY, cfg.worldWidth, LOGICAL_H - cfg.groundY);
+        const destH = LOGICAL_H - cfg.groundY + 28;
+        const tileW = Math.round(
+          destH * (imgVillageFloor.naturalWidth / Math.max(1, imgVillageFloor.naturalHeight)),
+        );
+        const stepW = Math.max(120, tileW - 4);
+        const count = Math.ceil(cfg.worldWidth / stepW) + 1;
+        for (let ti = 0; ti < count; ti += 1) {
+          const tx = ti * stepW;
+          ctx.save();
+          if (ti % 2 === 1) {
+            ctx.translate(tx + tileW, cfg.groundY - 22);
+            ctx.scale(-1, 1);
+            ctx.drawImage(imgVillageFloor, 0, 0, tileW, destH);
+          } else {
+            ctx.drawImage(imgVillageFloor, tx, cfg.groundY - 22, tileW, destH);
+          }
+          ctx.restore();
+        }
         ctx.restore();
       } else {
         // Sculpted undulating snowdrift ground silhouette
@@ -2210,6 +3054,36 @@ export function SideScrollExpeditionModal({
           ctx.lineTo(d.x + 4, cfg.groundY - d.tuftH * 0.85);
           ctx.stroke();
         }
+        ctx.restore();
+      }
+
+      // Village Buildings (behind platforms, portals & NPCs)
+      for (const bldg of cfg.buildings ?? []) {
+        const bImg = buildingImages.get(bldg.id);
+        if (!bImg || !bImg.complete || bImg.naturalWidth <= 0) continue;
+        const drawH = bldg.height;
+        const drawW = drawH * (bImg.naturalWidth / Math.max(1, bImg.naturalHeight));
+        ctx.save();
+        const warmGlow = ctx.createRadialGradient(
+          bldg.x,
+          bldg.y - 24,
+          12,
+          bldg.x,
+          bldg.y - 24,
+          drawW * 0.55,
+        );
+        warmGlow.addColorStop(0, "rgba(253, 224, 71, 0.24)");
+        warmGlow.addColorStop(1, "rgba(245, 158, 11, 0)");
+        ctx.fillStyle = warmGlow;
+        ctx.beginPath();
+        ctx.ellipse(bldg.x, bldg.y, drawW * 0.55, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.translate(bldg.x, bldg.y + 8);
+        if (bldg.flip) ctx.scale(-1, 1);
+        ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
+        ctx.shadowBlur = 18;
+        ctx.drawImage(bImg, -drawW / 2, -drawH, drawW, drawH);
         ctx.restore();
       }
 
@@ -2342,8 +3216,29 @@ export function SideScrollExpeditionModal({
         ctx.arc(p.x, vortexY, 88, 0, Math.PI * 2);
         ctx.fill();
 
-        // Draw 12-frame Winter Wood-Spirit Portal sprite sheet
+        // Draw Village Gate Portal or 12-frame Winter Wood-Spirit Portal sprite sheet
         if (
+          p.variant === "village" &&
+          imgVillagePortal.complete &&
+          imgVillagePortal.naturalWidth > 0
+        ) {
+          const drawH = 184;
+          const drawW =
+            drawH *
+            (imgVillagePortal.naturalWidth /
+              Math.max(1, imgVillagePortal.naturalHeight));
+          ctx.save();
+          ctx.shadowColor = primary;
+          ctx.shadowBlur = isNear ? 24 : 12;
+          ctx.drawImage(
+            imgVillagePortal,
+            p.x - drawW / 2,
+            p.y - drawH + 6,
+            drawW,
+            drawH,
+          );
+          ctx.restore();
+        } else if (
           imgPortalSheet.complete &&
           imgPortalSheet.naturalWidth >= 352 * 12
         ) {
@@ -2411,7 +3306,9 @@ export function SideScrollExpeditionModal({
 
         // Floating Portal Label Pill
         const label = isBossArenaSealed
-          ? "🔒 封印中：擊敗黃金蚯蚓王解除"
+          ? silentBoss?.active
+            ? "🔒 封印中：擊敗「負罪之劍・凱」解除"
+            : "🔒 封印中：擊敗黃金蚯蚓王解除"
           : isNear
             ? `[E] ${p.label}`
             : p.label;
@@ -2430,6 +3327,452 @@ export function SideScrollExpeditionModal({
         ctx.textBaseline = "middle";
         ctx.fillText(label, p.x, p.y - 176);
         ctx.restore();
+      }
+
+      // 3.5 Village NPCs (with warm lantern pool & interactive prompt; evacuated during boss fight)
+      for (const npc of silentBoss?.active ? [] : (cfg.npcs ?? [])) {
+        const npcImg = npcImages.get(npc.id);
+        const isNearNpc = activeNpcLocal?.id === npc.id;
+        ctx.save();
+
+        const aura = ctx.createRadialGradient(
+          npc.x,
+          npc.y - 45,
+          6,
+          npc.x,
+          npc.y - 45,
+          76,
+        );
+        aura.addColorStop(0, "rgba(253, 224, 71, 0.34)");
+        aura.addColorStop(0.55, "rgba(245, 158, 11, 0.14)");
+        aura.addColorStop(1, "rgba(245, 158, 11, 0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(npc.x, npc.y - 45, 76, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(8, 12, 20, 0.45)";
+        ctx.beginPath();
+        ctx.ellipse(npc.x, npc.y + 2, 28, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (npcImg && npcImg.complete && npcImg.naturalWidth > 0) {
+          if (npc.isHiddenBossTrigger && imgSwordIdle.complete && imgSwordIdle.naturalWidth > 0) {
+            const fc = Math.max(1, Math.round(imgSwordIdle.naturalWidth / imgSwordIdle.naturalHeight));
+            const fw = imgSwordIdle.naturalWidth / fc;
+            const fh = imgSwordIdle.naturalHeight;
+            const fIdx = Math.floor(((t / 1.2) % 1) * fc);
+            const drawH = 148;
+            ctx.save();
+            ctx.translate(npc.x, npc.y + 12);
+            if (npc.facing > 0) ctx.scale(-1, 1);
+            ctx.shadowColor = isNearNpc ? "rgba(125, 211, 252, 0.85)" : "rgba(56, 189, 248, 0.45)";
+            ctx.shadowBlur = isNearNpc ? 18 : 10;
+            ctx.drawImage(imgSwordIdle, fIdx * fw, 0, fw, fh, -drawH / 2, -drawH, drawH, drawH);
+            ctx.restore();
+          } else {
+            const drawH = 104;
+            const drawW =
+              drawH * (npcImg.naturalWidth / Math.max(1, npcImg.naturalHeight));
+            ctx.save();
+            ctx.translate(npc.x, npc.y + 2);
+            if (npc.facing > 0) ctx.scale(-1, 1);
+            ctx.shadowColor = isNearNpc
+              ? "rgba(253, 224, 71, 0.8)"
+              : "rgba(251, 191, 36, 0.35)";
+            ctx.shadowBlur = isNearNpc ? 18 : 10;
+            ctx.drawImage(npcImg, -drawW / 2, -drawH, drawW, drawH);
+            ctx.restore();
+          }
+        }
+
+        const npcLabel = isNearNpc ? `[E] 與 ${npc.name} 交談` : npc.name;
+        ctx.font = 'bold 13px "Noto Serif TC", serif';
+        const ntw = ctx.measureText(npcLabel).width;
+        const plateTop = npc.isHiddenBossTrigger ? npc.y - 166 : npc.y - 134;
+        ctx.fillStyle = isNearNpc
+          ? "rgba(42, 24, 8, 0.94)"
+          : "rgba(15, 23, 42, 0.84)";
+        ctx.strokeStyle = isNearNpc ? "#fde047" : "rgba(251, 191, 36, 0.55)";
+        ctx.lineWidth = isNearNpc ? 2 : 1.2;
+        ctx.beginPath();
+        ctx.roundRect(npc.x - ntw / 2 - 12, plateTop, ntw + 24, 24, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isNearNpc ? "#fef08a" : "#fde68a";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(npcLabel, npc.x, plateTop + 12);
+        ctx.restore();
+      }
+
+      // 3.75 Silent Magic Swordsman Hidden Boss Rendering (10 Animated AVIF Sheets)
+      if (silentBoss && silentBoss.active) {
+        const sb = silentBoss;
+        for (const sx of sb.spikeXs) {
+          if (sb.spikeWarn > 0) {
+            ctx.save();
+            ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
+            ctx.fillRect(sx - 44, cfg.groundY - 210, 88, 210);
+            ctx.setLineDash([6, 5]);
+            ctx.strokeStyle = "#7dd3fc";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(sx - 44, cfg.groundY - 210, 88, 210);
+            ctx.restore();
+          } else if (sb.spikeActive > 0 && imgFxIceSpike.complete && imgFxIceSpike.naturalWidth > 0) {
+            const fw = imgFxIceSpike.naturalWidth / 12;
+            const fh = imgFxIceSpike.naturalHeight;
+            const fIdx = Math.min(11, Math.floor((1 - sb.spikeActive / 0.65) * 12));
+            ctx.drawImage(
+              imgFxIceSpike,
+              fIdx * fw,
+              0,
+              fw,
+              fh,
+              sx - 92,
+              cfg.groundY - 195,
+              184,
+              195,
+            );
+          }
+        }
+
+        // Purple Lightning Warning & Strikes (紫電落雷)
+        for (const lx of sb.lightningXs) {
+          if (sb.lightningWarn > 0) {
+            ctx.save();
+            ctx.fillStyle = "rgba(168, 85, 247, 0.24)";
+            ctx.fillRect(lx - 36, 0, 72, cfg.groundY);
+            ctx.setLineDash([8, 6]);
+            ctx.strokeStyle = "#d8b4fe";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(lx - 36, 0, 72, cfg.groundY);
+            ctx.restore();
+          } else if (sb.lightningActive > 0) {
+            ctx.save();
+            const grad = ctx.createLinearGradient(lx - 42, 0, lx + 42, 0);
+            grad.addColorStop(0, "rgba(168, 85, 247, 0)");
+            grad.addColorStop(0.5, "rgba(233, 213, 255, 0.95)");
+            grad.addColorStop(1, "rgba(168, 85, 247, 0)");
+            ctx.fillStyle = grad;
+            ctx.fillRect(lx - 42, 0, 84, cfg.groundY);
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(lx, 0);
+            for (let ly = 45; ly < cfg.groundY; ly += 45) {
+              ctx.lineTo(lx + (Math.random() - 0.5) * 26, ly);
+            }
+            ctx.lineTo(lx, cfg.groundY);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // Ultimate Sky-Blade Judgement Pillars (終式・天劍裁決)
+        for (const jx of sb.judgementXs) {
+          if (sb.judgementWarn > 0) {
+            ctx.save();
+            ctx.fillStyle = "rgba(56, 189, 248, 0.26)";
+            ctx.fillRect(jx - 48, 0, 96, cfg.groundY);
+            ctx.setLineDash([10, 5]);
+            ctx.strokeStyle = "#bae6fd";
+            ctx.lineWidth = 2.5;
+            ctx.strokeRect(jx - 48, 0, 96, cfg.groundY);
+            ctx.restore();
+          } else if (sb.judgementActive > 0) {
+            ctx.save();
+            const jGrad = ctx.createLinearGradient(jx - 56, 0, jx + 56, 0);
+            jGrad.addColorStop(0, "rgba(56, 189, 248, 0)");
+            jGrad.addColorStop(0.35, "rgba(125, 211, 252, 0.78)");
+            jGrad.addColorStop(0.5, "rgba(255, 255, 255, 0.98)");
+            jGrad.addColorStop(0.65, "rgba(125, 211, 252, 0.78)");
+            jGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+            ctx.fillStyle = jGrad;
+            ctx.fillRect(jx - 56, 0, 112, cfg.groundY);
+            ctx.restore();
+          }
+        }
+
+        if (sb.action === "thrust") {
+          const thrustProg = sb.actionTimer / sb.actionDur;
+          ctx.save();
+          if (!sb.didStrike) {
+            const chargeP = Math.min(1, sb.actionTimer / (sb.actionDur * 0.44));
+            const tipX = sb.x + sb.facing * 22;
+            const tipY = sb.y - 62;
+            const reachX = sb.x + sb.facing * 450;
+
+            // Holy sanctuary corridor telegraph
+            const pathGrad = ctx.createLinearGradient(tipX, 0, reachX, 0);
+            pathGrad.addColorStop(0, `rgba(254, 240, 138, ${(0.22 + chargeP * 0.36).toFixed(2)})`);
+            pathGrad.addColorStop(0.75, `rgba(253, 224, 71, ${(0.12 + chargeP * 0.22).toFixed(2)})`);
+            pathGrad.addColorStop(1, "rgba(253, 224, 71, 0)");
+            ctx.fillStyle = pathGrad;
+            ctx.fillRect(
+              sb.facing > 0 ? tipX : reachX,
+              tipY - 22,
+              428,
+              44,
+            );
+
+            // Ground golden sanctuary line
+            ctx.strokeStyle = `rgba(253, 224, 71, ${(0.4 + chargeP * 0.5).toFixed(2)})`;
+            ctx.shadowColor = "#f59e0b";
+            ctx.shadowBlur = 14;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(sb.x, cfg.groundY - 4);
+            ctx.lineTo(reachX, cfg.groundY - 4);
+            ctx.stroke();
+
+            // Rotating sacred magic circle around blade tip
+            const ringR = 26 + chargeP * 22;
+            ctx.save();
+            ctx.translate(tipX, tipY);
+            ctx.rotate(t * 4.5 * sb.facing);
+            ctx.strokeStyle = `rgba(254, 249, 195, ${(0.45 + chargeP * 0.5).toFixed(2)})`;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([8, 5]);
+            ctx.beginPath();
+            ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.rotate(-t * 8 * sb.facing);
+            ctx.strokeStyle = `rgba(251, 191, 36, ${(0.5 + chargeP * 0.45).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(0, 0, ringR * 0.65, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+
+            // Converging holy light rays
+            for (let rIdx = 0; rIdx < 6; rIdx += 1) {
+              const ang = (rIdx / 6) * Math.PI * 2 + t * 2.2;
+              const outerR = (1 - chargeP * 0.55) * 64 + 14;
+              ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.moveTo(tipX + Math.cos(ang) * outerR, tipY + Math.sin(ang) * outerR);
+              ctx.lineTo(tipX + Math.cos(ang) * 10, tipY + Math.sin(ang) * 10);
+              ctx.stroke();
+            }
+
+            // Radiant 4-point holy star glint at blade tip
+            const starR = 16 + chargeP * 22;
+            ctx.fillStyle = "#fef9c3";
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY - starR);
+            ctx.lineTo(tipX + starR * 0.22, tipY - starR * 0.22);
+            ctx.lineTo(tipX + starR, tipY);
+            ctx.lineTo(tipX + starR * 0.22, tipY + starR * 0.22);
+            ctx.lineTo(tipX, tipY + starR);
+            ctx.lineTo(tipX - starR * 0.22, tipY + starR * 0.22);
+            ctx.lineTo(tipX - starR, tipY);
+            ctx.lineTo(tipX - starR * 0.22, tipY - starR * 0.22);
+            ctx.closePath();
+            ctx.fill();
+          } else if (thrustProg < 0.84) {
+            // Tapered Holy Lance beam + spearhead during dash
+            const tailX = sb.x - sb.facing * 290;
+            const headX = sb.x + sb.facing * 92;
+            const beamY = sb.y - 62;
+            ctx.globalCompositeOperation = "lighter";
+            ctx.shadowColor = "#fbbf24";
+            ctx.shadowBlur = 22;
+
+            const beamGrad = ctx.createLinearGradient(tailX, 0, headX, 0);
+            beamGrad.addColorStop(0, "rgba(253, 224, 71, 0)");
+            beamGrad.addColorStop(0.55, "rgba(253, 224, 71, 0.78)");
+            beamGrad.addColorStop(0.85, "rgba(254, 249, 195, 0.95)");
+            beamGrad.addColorStop(1, "rgba(255, 255, 255, 1)");
+            ctx.fillStyle = beamGrad;
+            ctx.beginPath();
+            ctx.moveTo(tailX, beamY - 8);
+            ctx.lineTo(sb.x + sb.facing * 36, beamY - 22);
+            ctx.lineTo(headX, beamY);
+            ctx.lineTo(sb.x + sb.facing * 36, beamY + 22);
+            ctx.lineTo(tailX, beamY + 8);
+            ctx.closePath();
+            ctx.fill();
+
+            // Pure white inner lance core
+            ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+            ctx.beginPath();
+            ctx.moveTo(sb.x - sb.facing * 180, beamY - 3);
+            ctx.lineTo(sb.x + sb.facing * 34, beamY - 9);
+            ctx.lineTo(headX - sb.facing * 8, beamY);
+            ctx.lineTo(sb.x + sb.facing * 34, beamY + 9);
+            ctx.lineTo(sb.x - sb.facing * 180, beamY + 3);
+            ctx.closePath();
+            ctx.fill();
+
+            // Trailing golden shockwave rings along the dash
+            for (let k = 0; k < 2; k += 1) {
+              const rx = sb.x - sb.facing * (70 + k * 95);
+              ctx.strokeStyle = `rgba(254, 240, 138, ${(0.55 - k * 0.2).toFixed(2)})`;
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.ellipse(rx, beamY, 10, 32 - k * 6, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          } else {
+            // End-of-dash Holy Radiance Burst (using golden starburst sheets + cross flare)
+            const burstP = Math.min(1, (thrustProg - 0.84) / 0.16);
+            const burstX = Math.max(
+              120,
+              Math.min(cfg.worldWidth - 120, sb.x + sb.facing * 48),
+            );
+            const burstY = sb.y - 58;
+            ctx.globalCompositeOperation = "lighter";
+
+            if (imgFxGoldStarburst.complete && imgFxGoldStarburst.naturalWidth > 0) {
+              const fc = Math.max(
+                1,
+                Math.round(imgFxGoldStarburst.naturalWidth / imgFxGoldStarburst.naturalHeight),
+              );
+              const fw = imgFxGoldStarburst.naturalWidth / fc;
+              const fh = imgFxGoldStarburst.naturalHeight;
+              const fIdx = Math.min(fc - 1, Math.floor(burstP * fc));
+              ctx.drawImage(
+                imgFxGoldStarburst,
+                fIdx * fw,
+                0,
+                fw,
+                fh,
+                burstX - 115,
+                burstY - 115,
+                230,
+                230,
+              );
+            }
+            if (imgFxGoldFirework.complete && imgFxGoldFirework.naturalWidth > 0) {
+              const fc = Math.max(
+                1,
+                Math.round(imgFxGoldFirework.naturalWidth / imgFxGoldFirework.naturalHeight),
+              );
+              const fw = imgFxGoldFirework.naturalWidth / fc;
+              const fh = imgFxGoldFirework.naturalHeight;
+              const fIdx = Math.min(fc - 1, Math.floor(burstP * fc));
+              ctx.drawImage(
+                imgFxGoldFirework,
+                fIdx * fw,
+                0,
+                fw,
+                fh,
+                burstX - 135,
+                burstY - 135,
+                270,
+                270,
+              );
+            }
+
+            // Vertical & horizontal sacred cross flare
+            const flareAlpha = Math.max(0, 1 - burstP);
+            ctx.fillStyle = `rgba(254, 249, 195, ${(flareAlpha * 0.78).toFixed(2)})`;
+            ctx.fillRect(burstX - 6, burstY - 120, 12, 240);
+            ctx.fillRect(burstX - 110, burstY - 5, 220, 10);
+          }
+          ctx.restore();
+        }
+
+        const sheetMap: Record<SilentBossAction, HTMLImageElement> = {
+          idle: imgSwordIdle,
+          walk: imgSwordWalk,
+          run: imgSwordRun,
+          thrust: imgSwordThrust,
+          cleave: imgSwordCleave,
+          sweep: imgSwordSweep,
+          frostquake: imgSwordFrostquake,
+          crescent: imgSwordCrescent,
+          lightning: imgSwordLightning,
+          ultimate: imgSwordUltimate,
+        };
+        const activeSheet = sheetMap[sb.action];
+        if (activeSheet.complete && activeSheet.naturalWidth > 0) {
+          const fc = Math.max(1, Math.round(activeSheet.naturalWidth / activeSheet.naturalHeight));
+          const fw = activeSheet.naturalWidth / fc;
+          const fh = activeSheet.naturalHeight;
+          const fIdx =
+            sb.action === "idle" || sb.action === "walk" || sb.action === "run"
+              ? Math.floor(
+                  ((t / (sb.action === "idle" ? 1.2 : sb.action === "walk" ? 0.96 : 0.56)) % 1) * fc,
+                )
+              : Math.min(fc - 1, Math.floor((sb.actionTimer / sb.actionDur) * fc));
+          const drawSize = sb.action === "ultimate" ? 215 : 185;
+          ctx.save();
+          ctx.translate(sb.x, sb.y + 18);
+          if (sb.facing > 0) ctx.scale(-1, 1);
+          ctx.shadowColor =
+            sb.action === "thrust"
+              ? "rgba(253, 224, 71, 0.92)"
+              : sb.action === "lightning"
+                ? "rgba(192, 132, 252, 0.85)"
+                : "rgba(56, 189, 248, 0.78)";
+          ctx.shadowBlur = 20;
+          if (sb.hitFlash > 0) {
+            ctx.filter = "brightness(1.85) contrast(1.1)";
+          }
+          ctx.drawImage(
+            activeSheet,
+            fIdx * fw,
+            0,
+            fw,
+            fh,
+            -drawSize / 2,
+            -drawSize,
+            drawSize,
+            drawSize,
+          );
+          ctx.restore();
+        } else if (imgSilentBoss.complete && imgSilentBoss.naturalWidth > 0) {
+          const drawH = 152;
+          const drawW =
+            drawH * (imgSilentBoss.naturalWidth / Math.max(1, imgSilentBoss.naturalHeight));
+          ctx.save();
+          ctx.translate(sb.x, sb.y + 4);
+          if (sb.facing > 0) ctx.scale(-1, 1);
+          ctx.drawImage(imgSilentBoss, -drawW / 2, -drawH, drawW, drawH);
+          ctx.restore();
+        }
+
+        for (const b of sb.bolts) {
+          const dir = b.vx >= 0 ? 1 : -1;
+          const spriteImg =
+            b.kind === "crescent"
+              ? imgFxKaiCrescent
+              : b.kind === "flying"
+                ? imgFxKaiFlying
+                : imgFxKaiSoulOrb;
+          if (spriteImg.complete && spriteImg.naturalWidth > 0) {
+            const drawH = b.kind === "soulOrb" ? 68 : 96;
+            const drawW =
+              drawH * (spriteImg.naturalWidth / Math.max(1, spriteImg.naturalHeight));
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            if (dir > 0) ctx.scale(-1, 1);
+            if (b.vy !== 0) {
+              ctx.rotate(-Math.atan2(b.vy, Math.abs(b.vx)));
+            }
+            ctx.shadowColor =
+              b.kind === "soulOrb"
+                ? "rgba(52, 211, 153, 0.8)"
+                : "rgba(251, 146, 60, 0.85)";
+            ctx.shadowBlur = 16;
+            ctx.drawImage(spriteImg, -drawW / 2, -drawH / 2, drawW, drawH);
+            ctx.restore();
+          } else if (imgFxIceComet.complete && imgFxIceComet.naturalWidth > 0) {
+            const fw = imgFxIceComet.naturalWidth / 12;
+            const fh = imgFxIceComet.naturalHeight;
+            const fIdx = Math.floor((t * 20) % 12);
+            const ang = Math.atan2(b.vy, b.vx) + Math.PI;
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            ctx.rotate(ang);
+            ctx.drawImage(imgFxIceComet, fIdx * fw, 0, fw, fh, -46, -46, 92, 92);
+            ctx.restore();
+          }
+        }
       }
 
       // 4. Heal Orbs (Luminous Warm Ember Hearts)
@@ -3326,32 +4669,36 @@ export function SideScrollExpeditionModal({
             >
               重置怪物
             </button>
-            <button
-              type="button"
-              onClick={() => onArriveScene(route.sceneA)}
-              className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold transition ${
-                entrySide === "b"
-                  ? "border-amber-glow/45 bg-amber-warm/25 text-amber-glow hover:bg-amber-warm/40"
-                  : "border-white/20 bg-white/10 font-semibold text-parchment/85 hover:bg-white/20"
-              }`}
-            >
-              {entrySide === "b"
-                ? `← 直達${route.sceneALabel}`
-                : `退回${route.sceneALabel}`}
-            </button>
-            <button
-              type="button"
-              onClick={() => onArriveScene(route.sceneB)}
-              className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold transition ${
-                entrySide === "b"
-                  ? "border-white/20 bg-white/10 font-semibold text-parchment/85 hover:bg-white/20"
-                  : "border-amber-glow/45 bg-amber-warm/25 text-amber-glow hover:bg-amber-warm/40"
-              }`}
-            >
-              {entrySide === "b"
-                ? `退回${route.sceneBLabel}`
-                : `直達${route.sceneBLabel} →`}
-            </button>
+            {(entrySide === "b" ? canQuickSkip : true) && (
+              <button
+                type="button"
+                onClick={() => onArriveScene(route.sceneA)}
+                className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold transition ${
+                  entrySide === "b"
+                    ? "border-amber-glow/45 bg-amber-warm/25 text-amber-glow hover:bg-amber-warm/40"
+                    : "border-white/20 bg-white/10 font-semibold text-parchment/85 hover:bg-white/20"
+                }`}
+              >
+                {entrySide === "b"
+                  ? `← 直達${route.sceneALabel}`
+                  : `退回${route.sceneALabel}`}
+              </button>
+            )}
+            {(entrySide === "a" ? canQuickSkip : true) && (
+              <button
+                type="button"
+                onClick={() => onArriveScene(route.sceneB)}
+                className={`cursor-pointer rounded-lg border px-3 py-1 text-xs font-bold transition ${
+                  entrySide === "b"
+                    ? "border-white/20 bg-white/10 font-semibold text-parchment/85 hover:bg-white/20"
+                    : "border-amber-glow/45 bg-amber-warm/25 text-amber-glow hover:bg-amber-warm/40"
+                }`}
+              >
+                {entrySide === "b"
+                  ? `退回${route.sceneBLabel}`
+                  : `直達${route.sceneBLabel} →`}
+              </button>
+            )}
           </div>
         </div>
 
@@ -3362,6 +4709,58 @@ export function SideScrollExpeditionModal({
             tabIndex={0}
             className="block size-full cursor-crosshair touch-none outline-none"
           />
+
+          {/* Town Main Quest & Side Quests Tracker HUD (forest-crossroads only) */}
+          {route.id === "forest-crossroads" &&
+            !activeNpcDialog &&
+            (() => {
+              const mainQ = getTownMainQuestSummary(townQuestState);
+              const sideQs = getTownSideQuestSummaries(townQuestState);
+              return (
+                <div className="absolute top-3 left-3 z-20 max-w-xs rounded-xl border border-amber-300/35 bg-[#09111f]/86 text-parchment shadow-lg backdrop-blur-xs">
+                  <button
+                    type="button"
+                    onClick={() => setQuestPanelOpen((v) => !v)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-[11px] font-bold tracking-wider text-amber-200"
+                  >
+                    <span>✦ 霜鐘村主線＆支線</span>
+                    <span className="text-parchment/60">
+                      {questPanelOpen ? "▾" : "▸"}
+                    </span>
+                  </button>
+                  {questPanelOpen && (
+                    <div className="space-y-1.5 border-t border-white/10 px-3 py-2 text-[11px]">
+                      <div>
+                        <div
+                          className={`font-bold ${mainQ.completed ? "text-emerald-300" : "text-amber-300"}`}
+                        >
+                          {mainQ.completed ? "✓ " : "◆ "}
+                          {mainQ.stepLabel}
+                        </div>
+                        <p className="mt-0.5 text-[10px] leading-snug text-parchment/75">
+                          {mainQ.detail}
+                        </p>
+                      </div>
+                      <div className="space-y-1 border-t border-white/10 pt-1.5">
+                        {sideQs.map((sq) => (
+                          <div key={sq.id} className="leading-snug">
+                            <span
+                              className={`font-semibold ${sq.completed ? "text-emerald-300" : "text-sky-200"}`}
+                            >
+                              {sq.completed ? "✓ " : "• "}
+                              {sq.title}
+                            </span>
+                            <div className="text-[10px] text-parchment/65">
+                              {sq.progressText}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
           {/* Top-center mini radar bar with fog-of-war map reveal */}
           <div className="pointer-events-none absolute top-3 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center gap-1.5">
@@ -3446,29 +4845,201 @@ export function SideScrollExpeditionModal({
             </div>
           )}
 
-          {/* Golden Earthworm King BOSS Health Bar */}
-          {bossHud && (
+          {/* Golden Earthworm King or Silent Magic Swordsman BOSS Health Bar */}
+          {(bossHud || silentBossHud) && (
             <div className="pointer-events-none absolute right-6 bottom-16 left-6 z-20 mx-auto max-w-lg rounded-2xl border border-amber-300/50 bg-[#120b05]/85 px-4 py-2 shadow-[0_8px_30px_rgba(245,158,11,0.35)] backdrop-blur-xs">
               <div className="mb-1 flex items-center justify-between text-xs font-bold">
-                <span className="text-amber-300">★ 黃金蚯蚓王 BOSS</span>
-                <span className="text-amber-100/90">{bossHud.skillLabel}</span>
+                <span className={silentBossHud ? "text-sky-300" : "text-amber-300"}>
+                  {silentBossHud ? "⚔ 負罪之劍・凱" : "★ 黃金蚯蚓王 BOSS"}
+                </span>
+                <span className="text-amber-100/90">
+                  {(silentBossHud ?? bossHud)!.skillLabel}
+                </span>
                 <span className="font-mono text-amber-200">
-                  {bossHud.hp} / {bossHud.maxHp}
+                  {(silentBossHud ?? bossHud)!.hp} / {(silentBossHud ?? bossHud)!.maxHp}
                 </span>
               </div>
               <div className="h-2.5 w-full overflow-hidden rounded-full border border-amber-400/35 bg-black/70">
                 <div
                   style={{
-                    width: `${Math.max(0, Math.min(100, (bossHud.hp / bossHud.maxHp) * 100))}%`,
+                    width: `${Math.max(0, Math.min(100, ((silentBossHud ?? bossHud)!.hp / (silentBossHud ?? bossHud)!.maxHp) * 100))}%`,
                   }}
-                  className="h-full rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-400 transition-all duration-100"
+                  className={`h-full rounded-full transition-all duration-100 ${
+                    silentBossHud
+                      ? "bg-gradient-to-r from-sky-600 via-cyan-400 to-indigo-300"
+                      : "bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-400"
+                  }`}
                 />
               </div>
             </div>
           )}
 
+          {/* Interactive Villager NPC Dialogue Button */}
+          {nearbyNpc && !activeNpcDialog && !warping && (
+            <div className="animate-fade-in-story absolute bottom-5 left-1/2 z-30 -translate-x-1/2">
+              <button
+                type="button"
+                onClick={() => startNpcConversation(nearbyNpc)}
+                className="cursor-pointer rounded-2xl border-2 border-[#fde047] bg-gradient-to-r from-[#2c1a0c]/95 to-[#442812]/95 px-6 py-2.5 text-sm font-bold text-[#fef08a] shadow-[0_0_28px_rgba(245,192,101,0.55)] transition hover:scale-105 sm:text-base"
+              >
+                <span className="mr-2 rounded bg-black/35 px-1.5 py-0.5 font-mono text-xs text-amber-200">
+                  E
+                </span>
+                與 {nearbyNpc.name} 交談
+              </button>
+            </div>
+          )}
+
+          {/* Unified Large-Portrait Villager NPC Cutscene Dialogue (Docked inside 2D Stage) */}
+          {activeNpcDialog && (() => {
+            const isDismissive =
+              Boolean(activeNpcDialog.npc.isHiddenBossTrigger) &&
+              !townQuestState.talkedSimon &&
+              !silentBossDefeated &&
+              Boolean(activeNpcDialog.npc.dismissiveLines);
+            const activeLines = isDismissive
+              ? activeNpcDialog.npc.dismissiveLines!
+              : activeNpcDialog.npc.lines;
+            return (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="animate-fade-in-story absolute inset-0 z-40 flex flex-col justify-end overflow-hidden bg-gradient-to-t from-black/82 via-black/32 to-transparent"
+            >
+              {/* Large Half-Body Villager Portrait on Left (Tucked behind Dialogue Box) */}
+              <div className="pointer-events-none relative flex items-end px-4 sm:px-10">
+                <div className="relative flex items-end justify-center">
+                  <div
+                    aria-hidden="true"
+                    className="absolute bottom-4 size-72 rounded-full bg-[radial-gradient(circle,rgba(245,192,101,0.36)_0%,rgba(245,158,11,0.12)_55%,transparent_75%)] blur-2xl sm:size-96"
+                  />
+                  <img
+                    key={activeNpcDialog.npc.id}
+                    src={activeNpcDialog.npc.sprite}
+                    alt={activeNpcDialog.npc.name}
+                    draggable={false}
+                    className="relative z-10 -mb-28 h-[22rem] w-auto object-contain drop-shadow-[0_14px_34px_rgba(0,0,0,0.9)] sm:-mb-36 sm:h-[28rem] md:-mb-44 md:h-[34rem]"
+                  />
+                </div>
+              </div>
+
+              <CutsceneDialogueBox accent="gold" className="relative z-20">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+                  <div
+                    key={`${activeNpcDialog.npc.id}-${activeNpcDialog.lineIndex}`}
+                    className="animate-fade-in-story min-w-0 flex-1"
+                  >
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span
+                        className={`${CUTSCENE_BADGE_CLASS} border-amber-glow/55 bg-amber-warm/25 text-amber-glow`}
+                      >
+                        {activeNpcDialog.npc.name} · {activeNpcDialog.npc.role}
+                      </span>
+                      {activeNpcDialog.npc.isHiddenLore && !isDismissive && (
+                        <span className="inline-block rounded-full border border-rose-400/50 bg-rose-950/75 px-3 py-0.5 text-xs font-bold text-rose-200">
+                          ✦ 隱藏線索：儀式與輪迴
+                        </span>
+                      )}
+                      <span className={`${CUTSCENE_STEP_CLASS} ml-auto`}>
+                        {activeNpcDialog.npc.isHiddenBossTrigger &&
+                        silentBossDefeated
+                          ? "1 / 1"
+                          : `${activeNpcDialog.lineIndex + 1} / ${activeLines.length}`}
+                      </span>
+                    </div>
+                    <p className={`${CUTSCENE_LINE_CLASS} text-parchment`}>
+                      {activeNpcDialog.npc.isHiddenBossTrigger &&
+                      silentBossDefeated
+                        ? "「……你沒有揮下最後一劍。去吧，旅人……在春天回來前，我會用這把劍替村子守住每個夜晚。」"
+                        : activeLines[activeNpcDialog.lineIndex]}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    {activeNpcDialog.lineIndex > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playWoodTap();
+                          setActiveNpcDialog((prev) =>
+                            prev
+                              ? { ...prev, lineIndex: prev.lineIndex - 1 }
+                              : null,
+                          );
+                        }}
+                        className={CUTSCENE_PREV_BTN_CLASS}
+                      >
+                        ‹ 上一句
+                      </button>
+                    )}
+                    {activeNpcDialog.npc.isHiddenBossTrigger &&
+                    !isDismissive &&
+                    activeNpcDialog.lineIndex + 1 >= activeLines.length &&
+                    !silentBossDefeated ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveNpcDialog(null);
+                            startSilentBossRef.current?.();
+                            canvasRef.current?.focus();
+                          }}
+                          className="cursor-pointer rounded-xl border border-sky-300/60 bg-gradient-to-r from-sky-700 via-cyan-700 to-indigo-700 px-5 py-3 text-sm font-bold text-white shadow-[0_0_24px_rgba(56,189,248,0.5)] transition hover:brightness-110 sm:text-base"
+                        >
+                          ⚔ 進行「不殺之約」的決鬥（負罪之劍・凱）
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playWoodTap();
+                            setActiveNpcDialog(null);
+                            canvasRef.current?.focus();
+                          }}
+                          className={CUTSCENE_PREV_BTN_CLASS}
+                        >
+                          暫時離去 (E)
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playWoodTap();
+                          setActiveNpcDialog((prev) => {
+                            if (!prev) return null;
+                            if (
+                              prev.npc.isHiddenBossTrigger &&
+                              silentBossDefeated
+                            ) {
+                              return null;
+                            }
+                            if (prev.lineIndex + 1 < activeLines.length) {
+                              return { ...prev, lineIndex: prev.lineIndex + 1 };
+                            }
+                            return null;
+                          });
+                          canvasRef.current?.focus();
+                        }}
+                        className={CUTSCENE_NEXT_BTN_CLASS}
+                      >
+                        {activeNpcDialog.npc.isHiddenBossTrigger &&
+                        silentBossDefeated
+                          ? "結束交談 (E)"
+                          : activeNpcDialog.lineIndex + 1 < activeLines.length
+                            ? "下一句 (E) ›"
+                            : isDismissive
+                              ? "離開 (E)"
+                              : "結束交談 (E)"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </CutsceneDialogueBox>
+            </div>
+            );
+          })()}
+
           {/* Interactive Portal Action Button */}
-          {nearbyPortal && !warping && (
+          {nearbyPortal && !nearbyNpc && !activeNpcDialog && !warping && (
             <div className="animate-fade-in-story absolute bottom-5 left-1/2 z-30 -translate-x-1/2">
               <button
                 type="button"
@@ -3488,6 +5059,85 @@ export function SideScrollExpeditionModal({
               </button>
             </div>
           )}
+
+          {/* Mobile / Touch Virtual Controls */}
+          <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end justify-between md:hidden">
+            <div className="pointer-events-auto flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="向左移動"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  virtualActionRef.current.left = true;
+                }}
+                onPointerUp={() => {
+                  virtualActionRef.current.left = false;
+                }}
+                onPointerLeave={() => {
+                  virtualActionRef.current.left = false;
+                }}
+                onPointerCancel={() => {
+                  virtualActionRef.current.left = false;
+                }}
+                className="flex size-11 touch-none items-center justify-center rounded-full border border-white/30 bg-[#080f1d]/75 text-base font-bold text-parchment shadow-lg active:scale-95 active:bg-white/25"
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                aria-label="向右移動"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  virtualActionRef.current.right = true;
+                }}
+                onPointerUp={() => {
+                  virtualActionRef.current.right = false;
+                }}
+                onPointerLeave={() => {
+                  virtualActionRef.current.right = false;
+                }}
+                onPointerCancel={() => {
+                  virtualActionRef.current.right = false;
+                }}
+                className="flex size-11 touch-none items-center justify-center rounded-full border border-white/30 bg-[#080f1d]/75 text-base font-bold text-parchment shadow-lg active:scale-95 active:bg-white/25"
+              >
+                →
+              </button>
+            </div>
+
+            <div className="pointer-events-auto flex items-center gap-2">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  virtualActionRef.current.dash();
+                }}
+                className="flex h-10 touch-none items-center justify-center rounded-full border border-[#7dd3fc]/50 bg-[#0c4a6e]/80 px-3 text-xs font-bold text-[#e0f2fe] shadow-lg active:scale-95"
+              >
+                衝刺
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  virtualActionRef.current.jump();
+                }}
+                className="flex size-11 touch-none items-center justify-center rounded-full border border-emerald-300/50 bg-emerald-900/80 text-xs font-bold text-emerald-100 shadow-lg active:scale-95"
+              >
+                跳
+              </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  virtualActionRef.current.attack();
+                }}
+                className="flex size-12 touch-none items-center justify-center rounded-full border border-amber-300/70 bg-amber-600/85 text-xs font-bold text-white shadow-lg active:scale-95"
+              >
+                攻
+              </button>
+            </div>
+          </div>
 
           {/* Smooth Warp Fade Overlay */}
           <div

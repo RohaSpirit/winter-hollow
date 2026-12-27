@@ -8,7 +8,6 @@ import type {
   SceneHotspot,
   SecretEgg,
   TruthClue,
-  WormDigSpot,
 } from "@/types";
 
 export const SCENE_ASSETS = {
@@ -27,6 +26,7 @@ export const SCENE_ASSETS = {
   introWakeBlur: "./assets/雪霧中朦朧醒來.avif",
   introWakeSnow: "./assets/雪林仰望中的孤寂冬日.avif",
   introMeetMash: "./assets/雪林中的蘑菇帽男孩.avif",
+  storyFootprintsCg: "./assets/story-footprints-cg.avif",
   worldMap: "./assets/worldMap.avif",
   unreachedPhase1: "./assets/冰雪噩夢雪人巨獸.avif",
   unreachedPhase2: "./assets/冰霜燈影中的幽魂巨群.avif",
@@ -196,6 +196,60 @@ export const SCENE_ASSETS = {
   goldenWormNeedlesSheet: "./assets/golden-worm-needles-sheet.avif",
   goldenWormWhirlwindSheet: "./assets/golden-worm-whirlwind-sheet.avif",
   goldenWormFloor: "./assets/golden-worm-floor.avif",
+  fxIceSpikeSheet: "./assets/fx-ice-spike-sheet.avif",
+  fxFrostSnowflakeOrbSheet: "./assets/fx-frost-snowflake-orb-sheet.avif",
+  fxGoldFrostStarburstSheet: "./assets/fx-gold-frost-starburst-sheet.avif",
+  fxIceCometOrbSheet: "./assets/fx-ice-comet-orb-sheet.avif",
+  fxGoldFireworkBurstSheet: "./assets/fx-gold-firework-burst-sheet.avif",
+  boss2dMashSpike: "./assets/boss2d-mash-spike.avif",
+  boss2dMashBeam: "./assets/boss2d-mash-beam.avif",
+  boss2dMashRoar: "./assets/boss2d-mash-roar.avif",
+  boss2dMashLunge: "./assets/boss2d-mash-lunge.avif",
+  boss2dMashIdle: "./assets/boss2d-mash-idle.avif",
+  boss2dMashClaw: "./assets/boss2d-mash-claw.avif",
+  villageGateBg: "./assets/village-gate-bg.avif",
+  villageCenterBg: "./assets/village-center-bg.avif",
+  npcVillagerHunter: "./assets/npc-villager-hunter.avif",
+  npcVillagerGrandma: "./assets/npc-villager-grandma.avif",
+  npcVillagerGirl: "./assets/npc-villager-girl.avif",
+  villagePortalGate: "./assets/village-portal-gate.avif",
+  villageMarketBg: "./assets/village-market-bg.avif",
+  villageShrineBg: "./assets/village-shrine-bg.avif",
+  npcVillagerPeddler: "./assets/npc-villager-peddler.avif",
+  npcVillagerWidow: "./assets/npc-villager-widow.avif",
+  npcVillagerWatchman: "./assets/npc-villager-watchman.avif",
+  npcVillagerGloves: "./assets/npc-villager-gloves.avif",
+  npcVillagerHealer: "./assets/npc-villager-healer.avif",
+  npcVillagerBoy: "./assets/npc-villager-boy.avif",
+  npcVillagerBrokenblade: "./assets/npc-villager-brokenblade.avif",
+  npcVillagerPostman: "./assets/npc-villager-postman.avif",
+  bossSilentSwordsman: "./assets/boss-silent-swordsman.avif",
+  bossSwordIdleSheet: "./assets/boss-sword-idle-sheet.avif",
+  bossSwordWalkSheet: "./assets/boss-sword-walk-sheet.avif",
+  bossSwordRunSheet: "./assets/boss-sword-run-sheet.avif",
+  bossSwordThrustSheet: "./assets/boss-sword-thrust-sheet.avif",
+  bossSwordCleaveSheet: "./assets/boss-sword-cleave-sheet.avif",
+  bossSwordSweepSheet: "./assets/boss-sword-sweep-sheet.avif",
+  bossSwordFrostquakeSheet: "./assets/boss-sword-frostquake-sheet.avif",
+  bossSwordCrescentSheet: "./assets/boss-sword-crescent-sheet.avif",
+  bossSwordLightningSheet: "./assets/boss-sword-lightning-sheet.avif",
+  bossSwordUltimateSheet: "./assets/boss-sword-ultimate-sheet.avif",
+  fxKaiCrescentSlash: "./assets/fx-kai-crescent-slash.avif",
+  fxKaiFlyingSlash: "./assets/fx-kai-flying-slash.avif",
+  fxKaiSoulOrb: "./assets/fx-kai-soul-orb.avif",
+  villageBldgInn: "./assets/village-bldg-inn.avif",
+  villageBldgHerb: "./assets/village-bldg-herb.avif",
+  villageBldgBakery: "./assets/village-bldg-bakery.avif",
+  villageBldgCottage: "./assets/village-bldg-cottage.avif",
+  villageBldgTownhall: "./assets/village-bldg-townhall.avif",
+  villageBldgSmithy: "./assets/village-bldg-smithy.avif",
+  villageBldgManor: "./assets/village-bldg-manor.avif",
+  villageBldgGable: "./assets/village-bldg-gable.avif",
+  villageBldgDuplex: "./assets/village-bldg-duplex.avif",
+  villageBldgRoundtower: "./assets/village-bldg-roundtower.avif",
+  villageBldgLodge: "./assets/village-bldg-lodge.avif",
+  villageBldgChalet: "./assets/village-bldg-chalet.avif",
+  villageStreetFloor: "./assets/village-street-floor.avif",
 } as const;
 
 export const ATMOSPHERE_ANCHORS = {
@@ -661,9 +715,9 @@ export const CROSSROADS_HOTSPOTS: readonly SceneHotspot[] = [
     rx: 7.5,
     ry: 10.0,
     dayText:
-      "正前方的岔路通往結冰的「冬湖」，霧氣正從湖面緩緩飄來。（冬湖場景準備中）",
+      "正前方的岔路通往結冰的「冬湖」，灰白的霧氣正從冰封湖面緩緩飄來，隱約還能看見木棧道的一角。",
     nightText:
-      "月光落在正前方的雪道上，遠處彷彿傳來冰層輕微的龜裂聲。（冬湖場景準備中）",
+      "月光落在正前方的雪道上，遠處彷彿傳來冰層輕微的龜裂聲，似乎湖底還有什麼在微弱地呼吸。",
   },
   {
     id: "crossroads-grave-hint",
@@ -673,9 +727,9 @@ export const CROSSROADS_HOTSPOTS: readonly SceneHotspot[] = [
     rx: 8.5,
     ry: 10.0,
     dayText:
-      "右側偏僻的小徑通往「無名者之墓」，枯枝間似乎藏著無人提起的過去。（無名者之墓場景準備中）",
+      "右側偏僻的小徑通往「無名者之墓」，枯枝盡頭似乎藏著連馬許也不願提起的過去。",
     nightText:
-      "右側林間格外安靜，只有細雪落在墓園方向的小徑上。（無名者之墓場景準備中）",
+      "右側林間格外安靜，細雪落在墓園方向的小徑上，偶爾會飄起一點幽藍的微光。",
   },
 ] as const;
 
@@ -832,41 +886,6 @@ export const MARO_MEMORY_CHAINS: readonly MaroMemoryChain[] = [
     title: "第四道記憶鎖鏈 · 給哥哥的話",
     maroWhisper: "「哥哥，這一次，換我替你推開那扇門吧……冬天真的該結束了。」",
     mashInterference: "馬許：「馬羅……不要……別再一次從我眼前消失……」",
-  },
-] as const;
-
-export const WORM_DIG_SPOTS: readonly WormDigSpot[] = [
-  {
-    id: "forest-dig-root",
-    scene: "forest",
-    name: "樹根旁的鬆軟泥土",
-    x: 20,
-    y: 74,
-    goldenChance: 0.16,
-  },
-  {
-    id: "forest-dig-bank",
-    scene: "forest",
-    name: "溪岸邊的濕潤雪土",
-    x: 64,
-    y: 69,
-    goldenChance: 0.2,
-  },
-  {
-    id: "crossroads-dig-moss",
-    scene: "crossroads",
-    name: "路標下的落葉土堆",
-    x: 36,
-    y: 74,
-    goldenChance: 0.18,
-  },
-  {
-    id: "crossroads-dig-stump",
-    scene: "crossroads",
-    name: "枯木旁的肥沃雪土",
-    x: 68,
-    y: 76,
-    goldenChance: 0.22,
   },
 ] as const;
 

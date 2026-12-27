@@ -370,7 +370,7 @@ export function SceneJournalTab({
       <div className="flex min-h-0 flex-1 flex-col gap-2">
         <p className="shrink-0 text-xs leading-snug text-bark-soft xl:text-[13px]">
           {journal.hasGraveHint
-            ? "積雪路標分出三條道路，別忘了在土堆挖點蚯蚓（有機會挖到黃金蚯蚓！）。"
+            ? "積雪路標分出三條道路，前往冬湖或無名者之墓的 2D 雪徑可擊敗蚯蚓取得魚餌！"
             : "積雪路標分出三條森林道路，點擊已暢通的分支可直接前往。"}
         </p>
 
@@ -485,7 +485,7 @@ export function SceneJournalTab({
               }
               className="shrink-0 cursor-pointer rounded-md border border-toadstool/45 bg-white/90 px-2.5 py-1 text-xs font-bold text-toadstool shadow-2xs transition hover:bg-white"
             >
-              {journal.hasGraveHint ? "回三岔路挖" : "前往墓園"}
+              {journal.hasGraveHint ? "前往三岔路討伐" : "前往墓園"}
             </button>
           </div>
         )}

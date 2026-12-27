@@ -503,9 +503,11 @@ export function BossBattleModal({
   const [phaseTransitionReady, setPhaseTransitionReady] = useState(false);
   const [phase1To2Step, setPhase1To2Step] = useState(0);
   const [victoryDefeatBeat, setVictoryDefeatBeat] = useState(false);
+  const [defeatedReason, setDefeatedReason] = useState<string | null>(null);
 
   const canMaroReviveRef = useRef(canMaroRevive);
   const reviveResumeRef = useRef<(() => void) | null>(null);
+  const phaseRetryResumeRef = useRef<(() => void) | null>(null);
   const phaseTransitionResumeRef = useRef<(() => void) | null>(null);
   const onVictoryRef = useRef(onVictory);
   const onDefeatRef = useRef(onDefeat);
@@ -704,6 +706,11 @@ export function BossBattleModal({
     const imgClaw1 = loadImg(SCENE_ASSETS.bossMashClaw1);
     const imgClaw2 = loadImg(SCENE_ASSETS.bossMashClaw2);
     const imgClaw3 = loadImg(SCENE_ASSETS.bossMashClaw3);
+    const imgFxIceSpike = loadImg(SCENE_ASSETS.fxIceSpikeSheet);
+    const imgFxFrostOrb = loadImg(SCENE_ASSETS.fxFrostSnowflakeOrbSheet);
+    const imgFxGoldFrostBurst = loadImg(SCENE_ASSETS.fxGoldFrostStarburstSheet);
+    const imgFxIceComet = loadImg(SCENE_ASSETS.fxIceCometOrbSheet);
+    const imgFxGoldFirework = loadImg(SCENE_ASSETS.fxGoldFireworkBurstSheet);
     const imgPlayer = loadImg(
       playerGender === "girl"
         ? SCENE_ASSETS.playerSpriteGirl
@@ -894,8 +901,47 @@ export function BossBattleModal({
         setShowMaroReviveCutscene(true);
         return;
       }
-      settled = true;
-      onDefeatRef.current(reason);
+      revivePaused = true;
+      clearAllBattleEntities();
+      mouseDown = false;
+      keys.clear();
+      isCastingSkill = false;
+      if (cutinTimer !== null) {
+        window.clearTimeout(cutinTimer);
+        cutinTimer = null;
+      }
+      setActiveCutin(null);
+      setShowDecoy(false);
+      setRandomSigils([]);
+      setSigilTimeLeft(0);
+      setDefeatedReason(reason);
+    };
+
+    phaseRetryResumeRef.current = () => {
+      pHp = MAX_PLAYER_HP;
+      pInvuln = 1.6;
+      slowTimer = 0;
+      px = 0;
+      pz = 0.34;
+      bHp =
+        currentPhase === 1
+          ? MAX_BOSS_HP
+          : currentPhase === 2
+            ? Math.round(MAX_BOSS_HP * 0.65)
+            : MAX_BOSS_HP;
+      skillCooldown = 1.1;
+      setPlayerHp(MAX_PLAYER_HP);
+      setBossHp(bHp);
+      setSlowSecondsLeft(0);
+      setBossLine(
+        currentPhase === 1
+          ? "「還要再來嗎？冬天是不會為你讓路的。」"
+          : currentPhase === 2
+            ? "「執念未散——再一次，直面永冬法陣吧！」"
+            : "「大罪菌主仍在等待……別想逃離第三階段！」",
+      );
+      audioEngine.playWoodTap();
+      revivePaused = false;
     };
 
     reviveResumeRef.current = () => {
@@ -1078,7 +1124,7 @@ export function BossBattleModal({
       setShowDecoy(false);
       audioEngine.playDoorSlam();
       audioEngine.stopBgm(900);
-      setBossLine("……永冬法陣碎裂了。大罪菌主停止了脈動……");
+      setBossLine("……不、還沒結束……！我的身體與法陣……正在徹底崩潰融合……！！");
       setVictoryDefeatBeat(true);
       if (victoryTimerRef.current !== null) {
         window.clearTimeout(victoryTimerRef.current);
@@ -1086,7 +1132,7 @@ export function BossBattleModal({
       victoryTimerRef.current = window.setTimeout(() => {
         victoryTimerRef.current = null;
         onVictoryRef.current();
-      }, 1500);
+      }, 2800);
     };
 
     sigilShatterHandlerRef.current = (id: number) => {
@@ -2336,7 +2382,46 @@ export function BossBattleModal({
             const expIdx = Math.min(3, Math.floor(expProgress * 4));
             const expSrc = expCutouts[expIdx] ?? null;
 
-            if (h.effectKind === "bomb" && expSrc) {
+            if (h.isFrost && imgFxIceSpike.complete && imgFxIceSpike.naturalWidth > 0) {
+              const frameCount = 12;
+              const fw = imgFxIceSpike.naturalWidth / frameCount;
+              const fh = imgFxIceSpike.naturalHeight;
+              const fIdx = Math.min(frameCount - 1, Math.floor(expProgress * frameCount));
+              const drawSize = Math.max(radX * 3.4, 175 * center.scale);
+              ctx.drawImage(
+                imgFxIceSpike,
+                fIdx * fw,
+                0,
+                fw,
+                fh,
+                center.sx - drawSize / 2,
+                center.sy - drawSize * 0.9,
+                drawSize,
+                drawSize,
+              );
+            } else if (
+              h.effectKind === "bomb" &&
+              !expSrc &&
+              imgFxGoldFirework.complete &&
+              imgFxGoldFirework.naturalWidth > 0
+            ) {
+              const frameCount = 12;
+              const fw = imgFxGoldFirework.naturalWidth / frameCount;
+              const fh = imgFxGoldFirework.naturalHeight;
+              const fIdx = Math.min(frameCount - 1, Math.floor(expProgress * frameCount));
+              const drawSize = radX * 2.6;
+              ctx.drawImage(
+                imgFxGoldFirework,
+                fIdx * fw,
+                0,
+                fw,
+                fh,
+                center.sx - drawSize / 2,
+                center.sy - drawSize * 0.65,
+                drawSize,
+                drawSize,
+              );
+            } else if (h.effectKind === "bomb" && expSrc) {
               const sw = expSrc.width;
               const sh = expSrc.height;
               const drawW = radX * 2.55;
@@ -2419,6 +2504,35 @@ export function BossBattleModal({
           ctx.beginPath();
           ctx.ellipse(center.sx, center.sy, radX, radY, 0, 0, Math.PI * 2);
           ctx.stroke();
+
+          if (rh.radius < 0.42) {
+            const burstImg =
+              rh.color === "#38bdf8" || rh.color === "#7dd3fc"
+                ? imgFxGoldFrostBurst
+                : imgFxGoldFirework;
+            if (burstImg.complete && burstImg.naturalWidth > 0) {
+              const frameCount = 12;
+              const fw = burstImg.naturalWidth / frameCount;
+              const fh = burstImg.naturalHeight;
+              const fIdx = Math.min(
+                frameCount - 1,
+                Math.floor((rh.radius / 0.42) * frameCount),
+              );
+              const drawSize = 150 * center.scale;
+              ctx.globalAlpha = Math.max(0.15, 1 - rh.radius / 0.42);
+              ctx.drawImage(
+                burstImg,
+                fIdx * fw,
+                0,
+                fw,
+                fh,
+                center.sx - drawSize / 2,
+                center.sy - drawSize * 0.55,
+                drawSize,
+                drawSize,
+              );
+            }
+          }
         }
         ctx.restore();
       }
@@ -2682,6 +2796,38 @@ export function BossBattleModal({
         ctx.beginPath();
         ctx.arc(p.sx, p.sy - 20 * p.scale, r * 0.45, 0, Math.PI * 2);
         ctx.fill();
+
+        const projFx = ep.isFrost
+          ? ep.radius >= 0.068
+            ? imgFxIceComet
+            : imgFxFrostOrb
+          : ep.color === "#fde047"
+            ? imgFxGoldFirework
+            : imgFxGoldFrostBurst;
+        if (projFx.complete && projFx.naturalWidth > 0) {
+          const frameCount = 12;
+          const fw = projFx.naturalWidth / frameCount;
+          const fh = projFx.naturalHeight;
+          const fIdx = Math.floor((now * 0.024) % frameCount);
+          const ang = Math.atan2(
+            p.sy - 20 * p.scale - (tail.sy - 20 * tail.scale),
+            p.sx - tail.sx,
+          );
+          const drawSize = Math.max(52, r * 5.2);
+          ctx.translate(p.sx, p.sy - 20 * p.scale);
+          ctx.rotate(ang + Math.PI);
+          ctx.drawImage(
+            projFx,
+            fIdx * fw,
+            0,
+            fw,
+            fh,
+            -drawSize / 2,
+            -drawSize / 2,
+            drawSize,
+            drawSize,
+          );
+        }
         ctx.restore();
       }
 
@@ -2987,6 +3133,11 @@ export function BossBattleModal({
               <span className="inline-block min-w-[6.25rem] shrink-0 text-xs tabular-nums text-amber-glow/85">
                 閃避：{dashReadyPct >= 100 ? "就緒 (Space)" : `${dashReadyPct}%`}
               </span>
+              {canMaroRevive && (
+                <span className="hidden shrink-0 rounded-full border border-[#7dd3fc]/50 bg-[#0c4a6e]/65 px-2 py-0.5 text-[11px] font-bold text-[#bae6fd] sm:inline-block">
+                  ✦ 馬羅守護就緒
+                </span>
+              )}
               <span
                 className={`hidden min-w-[6rem] shrink-0 rounded-full border px-2 py-0.5 text-center text-[11px] font-bold tabular-nums transition-opacity md:inline-block ${
                   slowSecondsLeft > 0
@@ -3269,22 +3420,80 @@ export function BossBattleModal({
             </>
           )}
 
-          {/* Brief dramatic defeat beat before entering MashEndCutscene (absorbs lingering combat clicks) */}
+          {/* Full-screen emergency berserk warning before switching to 2D final battle */}
           {victoryDefeatBeat && (
             <div
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
-              className="animate-fade-in-story absolute inset-0 z-40 flex flex-col items-center justify-center bg-[#060910]/85 px-6 text-center backdrop-blur-xs"
+              className="animate-fade-in-story fixed inset-0 z-[120] flex flex-col items-center justify-center overflow-hidden bg-[#120307]/92 px-6 text-center backdrop-blur-sm"
             >
-              <span className="inline-block rounded-full border border-amber-glow/45 bg-amber-glow/15 px-3.5 py-1 text-xs font-bold tracking-[0.22em] text-amber-glow">
-                永冬法陣已碎裂
-              </span>
-              <p className="mt-3 font-serif-story text-xl font-bold tracking-wider text-parchment sm:text-2xl">
-                大罪菌主・馬許 停止了脈動……
-              </p>
-              <p className="mt-2 text-xs text-parchment/65">
-                即將進入終幕演出
-              </p>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 animate-pulse bg-[radial-gradient(circle_at_center,rgba(220,38,38,0.28)_0%,rgba(127,29,29,0.12)_48%,rgba(0,0,0,0.92)_100%)]"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-[repeating-linear-gradient(-45deg,#dc2626,#dc2626_18px,#140507_18px,#140507_36px)] opacity-85"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-[repeating-linear-gradient(-45deg,#dc2626,#dc2626_18px,#140507_18px,#140507_36px)] opacity-85"
+              />
+              <div className="relative z-10 max-w-2xl rounded-2xl border-2 border-red-500/75 bg-[#1b050a]/90 px-8 py-8 shadow-[0_0_80px_rgba(239,68,68,0.55)]">
+                <span className="inline-flex animate-pulse items-center gap-2 rounded-full border border-red-400/70 bg-red-600/25 px-4 py-1 text-xs font-extrabold tracking-[0.28em] text-red-300">
+                  ⚠ CRITICAL WARNING · 臨界暴走警報
+                </span>
+                <h2 className="mt-4 font-serif-story text-3xl font-black tracking-[0.14em] text-red-100 drop-shadow-[0_0_24px_rgba(239,68,68,0.85)] sm:text-4xl">
+                  崩潰的馬許即將狂暴化！
+                </h2>
+                <p className="mt-3 text-sm leading-relaxed text-red-200/90 sm:text-base">
+                  永冬法陣碎裂的瞬間，失控的菌絲與殘骸徹底吞噬了馬許的理智——
+                </p>
+                <div className="mt-5 inline-flex items-center gap-2 rounded-xl border border-amber-400/45 bg-black/55 px-4 py-2 text-xs font-bold tracking-[0.18em] text-amber-200">
+                  切換為 2D 決戰模式 · 迎戰「終焉殘軀・馬許」
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Phase-Checkpoint Retry Overlay */}
+          {defeatedReason && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="animate-fade-in-story absolute inset-0 z-50 flex items-center justify-center bg-[#060910]/90 p-5 backdrop-blur-sm"
+            >
+              <div className="flex w-full max-w-md flex-col items-center gap-3 rounded-2xl border border-[#ff7b7b]/45 bg-[#121622] p-6 text-center text-parchment shadow-2xl">
+                <h3 className="font-(--font-serif-story) text-lg font-bold text-[#ff9b85]">
+                  意志暫時潰散……（第 {phase} 階段）
+                </h3>
+                <p className="text-sm leading-relaxed text-parchment/85">
+                  {defeatedReason}
+                </p>
+                <div className="mt-2 flex flex-wrap justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDefeatedReason(null);
+                      phaseRetryResumeRef.current?.();
+                    }}
+                    className="cursor-pointer rounded-xl bg-amber-warm px-5 py-2.5 text-sm font-bold text-parchment shadow transition hover:bg-amber-warm/90"
+                  >
+                    從第 {phase} 階段重新挑戰（再試一次）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const reason = defeatedReason;
+                      setDefeatedReason(null);
+                      onDefeatRef.current(reason);
+                    }}
+                    className="cursor-pointer rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-parchment transition hover:bg-white/20"
+                  >
+                    接受終局（進入軀殼結局）
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 

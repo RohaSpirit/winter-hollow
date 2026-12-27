@@ -29,8 +29,8 @@ const LOGICAL_H = 720;
 const HORIZON_Y = 305;
 const GROUND_BOTTOM = 695;
 const MAX_PLAYER_HP = 3;
-const STAGE1_NODES = 5;
-const STAGE2_NODES = 3;
+const STAGE1_NODES = 8;
+const STAGE2_NODES = 6;
 
 interface Phase2Form {
   key: "souls" | "clock" | "legion";
@@ -259,7 +259,7 @@ const PRE_BATTLE_SLIDES: readonly IntroSlide[] = [
     isMonster: true,
     shake: true,
     line: "「別再往前了……山洞裡沒有春天，只會像我們一樣被凍成雪人！」",
-    subline: "由無數失敗旅人凝結而成的雪人巨獸攔住了去路。點亮 5 盞旅人提燈，回應這份恐懼！",
+    subline: `由無數失敗旅人凝結而成的雪人巨獸攔住了去路。點亮 ${STAGE1_NODES} 盞旅人提燈，回應這份恐懼！`,
   },
 ];
 
@@ -399,6 +399,8 @@ export function UnreachedGuardianModal({
     const imgLantern = loadImg(SCENE_ASSETS.unreachedLantern);
     const imgIceCore = loadImg(SCENE_ASSETS.unreachedIceCore);
     const imgWraith = loadImg(SCENE_ASSETS.unreachedWraith);
+    const imgFxIceSpike = loadImg(SCENE_ASSETS.fxIceSpikeSheet);
+    const imgFxGoldFrostBurst = loadImg(SCENE_ASSETS.fxGoldFrostStarburstSheet);
     const imgPhase1 = loadImg(SCENE_ASSETS.unreachedPhase1);
     const imgPhase2Arr = PHASE2_FORMS.map((f) => loadImg(f.src));
     const imgPlayer = loadImg(
@@ -986,7 +988,10 @@ export function UnreachedGuardianModal({
               for (const w of wraiths) {
                 w.stunTimer = Math.max(w.stunTimer, 1.4);
               }
-              activeFormStep = Math.min(2, litCount);
+              activeFormStep = Math.min(
+                2,
+                Math.floor((litCount * 3) / STAGE2_NODES),
+              );
               setPhase2FormIdx(activeFormStep);
               const nextForm =
                 PHASE2_FORMS[phase2Order[activeFormStep] ?? 0] ??
@@ -1266,16 +1271,36 @@ export function UnreachedGuardianModal({
 
               // Active frozen ice spike eruption on danger tiles
               if (!isWarn) {
-                const spikeH = 54 * center.scale;
-                ctx.fillStyle = "rgba(224, 242, 254, 0.9)";
-                ctx.shadowColor = "#38bdf8";
-                ctx.shadowBlur = 14;
-                ctx.beginPath();
-                ctx.moveTo(center.sx, center.sy - spikeH);
-                ctx.lineTo(center.sx + 16 * center.scale, center.sy + 4);
-                ctx.lineTo(center.sx - 16 * center.scale, center.sy + 4);
-                ctx.closePath();
-                ctx.fill();
+                if (imgFxIceSpike.complete && imgFxIceSpike.naturalWidth > 0) {
+                  const frameCount = 12;
+                  const fw = imgFxIceSpike.naturalWidth / frameCount;
+                  const fh = imgFxIceSpike.naturalHeight;
+                  const prog = Math.max(0, Math.min(0.999, 1 - chessboard.activeTimer / 0.85));
+                  const fIdx = Math.floor(prog * frameCount);
+                  const drawSize = 195 * center.scale;
+                  ctx.drawImage(
+                    imgFxIceSpike,
+                    fIdx * fw,
+                    0,
+                    fw,
+                    fh,
+                    center.sx - drawSize / 2,
+                    center.sy - drawSize * 0.92,
+                    drawSize,
+                    drawSize,
+                  );
+                } else {
+                  const spikeH = 54 * center.scale;
+                  ctx.fillStyle = "rgba(224, 242, 254, 0.9)";
+                  ctx.shadowColor = "#38bdf8";
+                  ctx.shadowBlur = 14;
+                  ctx.beginPath();
+                  ctx.moveTo(center.sx, center.sy - spikeH);
+                  ctx.lineTo(center.sx + 16 * center.scale, center.sy + 4);
+                  ctx.lineTo(center.sx - 16 * center.scale, center.sy + 4);
+                  ctx.closePath();
+                  ctx.fill();
+                }
               }
             }
             ctx.restore();
@@ -1425,6 +1450,28 @@ export function UnreachedGuardianModal({
             ctx.strokeStyle = "#ffffff";
             ctx.lineWidth = 2.6;
             ctx.stroke();
+
+            const fxSheet = h.isFrost ? imgFxIceSpike : imgFxGoldFrostBurst;
+            if (fxSheet.complete && fxSheet.naturalWidth > 0) {
+              const frameCount = 12;
+              const fw = fxSheet.naturalWidth / frameCount;
+              const fh = fxSheet.naturalHeight;
+              const fIdx = Math.floor((tSec * 20) % frameCount);
+              const drawSize = h.isFrost
+                ? Math.max(radX * 3.2, 185 * center.scale)
+                : Math.max(radX * 2.2, 95 * center.scale);
+              ctx.drawImage(
+                fxSheet,
+                fIdx * fw,
+                0,
+                fw,
+                fh,
+                center.sx - drawSize / 2,
+                h.isFrost ? center.sy - drawSize * 0.88 : center.sy - drawSize * 0.52,
+                drawSize,
+                drawSize,
+              );
+            }
           }
           ctx.restore();
         } else {
@@ -1444,22 +1491,19 @@ export function UnreachedGuardianModal({
             ctx.fillStyle =
               h.kind === "beam"
                 ? `rgba(56, 189, 248, ${(0.14 + progress * 0.24).toFixed(3)})`
-                : `rgba(239, 68, 68, ${(0.15 + progress * 0.26).toFixed(3)})`;
+                : `rgba(15, 23, 42, ${(0.32 + progress * 0.34).toFixed(3)})`;
             ctx.fill();
             ctx.setLineDash([8, 6]);
             ctx.strokeStyle =
               h.kind === "beam"
                 ? "rgba(186, 230, 253, 0.9)"
-                : "rgba(252, 165, 165, 0.9)";
+                : "rgba(248, 113, 113, 0.85)";
             ctx.lineWidth = 2.2;
             ctx.stroke();
-          } else {
-            ctx.shadowColor = h.kind === "beam" ? "#38bdf8" : "#ef4444";
+          } else if (h.kind === "beam") {
+            ctx.shadowColor = "#38bdf8";
             ctx.shadowBlur = 22;
-            ctx.fillStyle =
-              h.kind === "beam"
-                ? "rgba(186, 230, 253, 0.78)"
-                : "rgba(254, 150, 150, 0.75)";
+            ctx.fillStyle = "rgba(186, 230, 253, 0.78)";
             ctx.fill();
             ctx.strokeStyle = "#ffffff";
             ctx.lineWidth = 3;
@@ -1472,6 +1516,50 @@ export function UnreachedGuardianModal({
             const m2y = (p2.sy + p3.sy) / 2;
             ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
             ctx.lineWidth = 5;
+            ctx.beginPath();
+            ctx.moveTo(m1x, m1y);
+            ctx.lineTo(m2x, m2y);
+            ctx.stroke();
+          } else {
+            // Rectangular ground attack: billowing black shadow-wraith smoke surge
+            ctx.shadowColor = "#020617";
+            ctx.shadowBlur = 24;
+            ctx.fillStyle = "rgba(6, 10, 20, 0.88)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(148, 163, 184, 0.55)";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            const m1x = (p1.sx + p4.sx) / 2;
+            const m1y = (p1.sy + p4.sy) / 2;
+            const m2x = (p2.sx + p3.sx) / 2;
+            const m2y = (p2.sy + p3.sy) / 2;
+            const spanX = Math.hypot(m2x - m1x, m2y - m1y);
+            const spanH = Math.max(24, Math.abs(p4.sy - p1.sy));
+            const smokeCount = Math.max(6, Math.min(14, Math.round(spanX / 55)));
+
+            // Dark abyssal smoke plumes billowing upward from the rectangle
+            for (let sIdx = 0; sIdx < smokeCount; sIdx += 1) {
+              const frac = (sIdx + 0.5) / smokeCount;
+              const drift = Math.sin(tSec * 6.5 + sIdx * 1.7) * 10;
+              const rise = ((tSec * 1.6 + sIdx * 0.23) % 1) * (spanH * 0.85 + 28);
+              const sx = m1x + (m2x - m1x) * frac + drift;
+              const sy = m1y + (m2y - m1y) * frac - rise * 0.55;
+              const puffR = Math.max(28, spanH * 0.65) * (0.85 + 0.3 * Math.sin(tSec * 5 + sIdx));
+
+              const smokeGrad = ctx.createRadialGradient(sx, sy, puffR * 0.12, sx, sy, puffR);
+              smokeGrad.addColorStop(0, "rgba(2, 6, 18, 0.92)");
+              smokeGrad.addColorStop(0.55, "rgba(15, 23, 42, 0.72)");
+              smokeGrad.addColorStop(1, "rgba(15, 23, 42, 0)");
+              ctx.fillStyle = smokeGrad;
+              ctx.beginPath();
+              ctx.arc(sx, sy, puffR, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            // Eerie pale-crimson/ice-blue soul embers along center
+            ctx.strokeStyle = "rgba(226, 232, 240, 0.35)";
+            ctx.lineWidth = 2.5;
             ctx.beginPath();
             ctx.moveTo(m1x, m1y);
             ctx.lineTo(m2x, m2y);

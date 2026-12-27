@@ -18,6 +18,8 @@ import { useCutsceneKeys } from "@/lib/useCutsceneKeys";
 
 interface MaroBattleModalProps {
   loopCount: number;
+  initialStage?: 1 | 2 | 3;
+  onStageChange?: (stage: 1 | 2 | 3) => void;
   onVictory: () => void;
   onRetreat?: () => void;
   onDefeat?: (reasonText: string) => void;
@@ -224,13 +226,16 @@ const STAGE_INFO: Record<
 
 export function MaroBattleModal({
   loopCount,
+  initialStage = 1,
+  onStageChange,
   onVictory,
   onRetreat,
   onDefeat,
 }: MaroBattleModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [attemptKey, setAttemptKey] = useState(0);
-  const [stage, setStage] = useState<1 | 2 | 3>(1);
+  const [stage, setStage] = useState<1 | 2 | 3>(initialStage);
+  const stageRef = useRef<1 | 2 | 3>(initialStage);
   const [willpower, setWillpower] = useState(MAX_WILLPOWER);
   const [progressPct, setProgressPct] = useState(0);
   const [defeatedReason, setDefeatedReason] = useState<string | null>(null);
@@ -259,6 +264,11 @@ export function MaroBattleModal({
   const onDefeatRef = useRef(onDefeat);
   const resumeStage3Ref = useRef<(() => void) | null>(null);
   const victoryTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    stageRef.current = stage;
+    onStageChange?.(stage);
+  }, [onStageChange, stage]);
 
   useEffect(() => {
     onVictoryRef.current = onVictory;
@@ -418,7 +428,7 @@ export function MaroBattleModal({
     // Simulation state (Canvas runs Stage 2 & 3)
     let settled = false;
     let paused = false;
-    let currentStage: 2 | 3 = 2;
+    let currentStage: 2 | 3 = stageRef.current === 3 ? 3 : 2;
     let hp = MAX_WILLPOWER;
     let invuln = 0;
     let shakeTime = 0;
@@ -1391,25 +1401,43 @@ export function MaroBattleModal({
 
   const handleRetry = () => {
     audioEngine.playWoodTap();
-    setStage(1);
+    const retryStage = stage;
     setWillpower(MAX_WILLPOWER);
     setProgressPct(0);
     setDefeatedReason(null);
     setShowStage3Awaken(false);
     setVictoryBloom(false);
-    setMemoryCards(createMemoryDeck());
-    setFlippedIndices([]);
-    setMatchedPairIds(new Set());
-    setIsCheckingPair(false);
-    setFlipTurns(0);
-    setStage1SecondsLeft(STAGE1_TIME_LIMIT_SEC);
-    setMaroReveal({
-      id: Date.now(),
-      variant: "chapter",
-      eyebrow: "馬羅線・第一階段",
-      title: "遺忘者・馬羅",
-      subtitle: "MARO, THE FORGOTTEN",
-    });
+    if (retryStage === 1) {
+      setMemoryCards(createMemoryDeck());
+      setFlippedIndices([]);
+      setMatchedPairIds(new Set());
+      setIsCheckingPair(false);
+      setFlipTurns(0);
+      setStage1SecondsLeft(STAGE1_TIME_LIMIT_SEC);
+      setMaroReveal({
+        id: Date.now(),
+        variant: "chapter",
+        eyebrow: "馬羅線・第一階段",
+        title: "遺忘者・馬羅",
+        subtitle: "MARO, THE FORGOTTEN",
+      });
+    } else if (retryStage === 2) {
+      setMaroReveal({
+        id: Date.now(),
+        variant: "chapter",
+        eyebrow: "馬羅線・第二階段",
+        title: "悲泣者・馬羅",
+        subtitle: "MARO, THE WEEPER",
+      });
+    } else {
+      setMaroReveal({
+        id: Date.now(),
+        variant: "chapter",
+        eyebrow: "馬羅線・最終階段",
+        title: "破曉聖花・馬羅",
+        subtitle: "PROTECT THE LAST DAISY",
+      });
+    }
     setAttemptKey((k) => k + 1);
   };
 

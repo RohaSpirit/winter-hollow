@@ -6,6 +6,7 @@ import {
 } from "@/components/AreaRevealOverlay";
 import { CompactVolumeBar } from "@/components/AudioControl";
 import { BossBattleModal } from "@/components/BossBattleModal";
+import { MashRemnant2DBattleModal } from "@/components/MashRemnant2DBattleModal";
 import { CaveGateCutscene } from "@/components/CaveGateCutscene";
 import { CaveKlotskiModal } from "@/components/CaveKlotskiModal";
 import { CharacterSelectScreen } from "@/components/CharacterSelectScreen";
@@ -23,6 +24,10 @@ import { MashEndCutscene } from "@/components/MashEndCutscene";
 import { SewnBookModal } from "@/components/SewnBookModal";
 import { TitleScreen } from "@/components/TitleScreen";
 import { UnreachedGuardianModal } from "@/components/UnreachedGuardianModal";
+import {
+  StoryCutsceneModal,
+  type StoryChapterId,
+} from "@/components/StoryCutsceneModal";
 import { WakeUpIntroOverlay } from "@/components/WakeUpIntroOverlay";
 import { WorldMapModal } from "@/components/WorldMapModal";
 import {
@@ -43,9 +48,14 @@ import {
 import { SideScrollExpeditionModal } from "@/components/SideScrollExpeditionModal";
 import { SceneStage, type LayerPulseTarget } from "@/components/SceneStage";
 import {
+  EXPEDITION_ROUTES,
   findExpeditionRoute,
   type ExpeditionRouteConfig,
 } from "@/data/expeditionRoutes";
+import {
+  INITIAL_TOWN_QUEST_STATE,
+  type TownQuestState,
+} from "@/data/townQuests";
 import {
   getPrimaryTabMeta,
   SCENE_LABELS,
@@ -64,11 +74,14 @@ import { CRITICAL_HOLLOW_ASSETS, preloadAssets } from "@/lib/assetPreloader";
 import { audioEngine } from "@/lib/audio";
 import { PENDING_SCENE_BGM } from "@/lib/bgm";
 import {
+  clearRunSnapshot,
   loadLoopMemory,
   loadPlayerGender,
+  loadRunSnapshot,
   markMaroBossCleared,
   recordLoopReset,
   savePlayerGender,
+  saveRunSnapshot,
 } from "@/lib/loopMemory";
 import type {
   AppScreen,
@@ -202,7 +215,15 @@ export function App() {
   const [activeExpedition, setActiveExpedition] = useState<{
     route: ExpeditionRouteConfig;
     entrySide: "a" | "b";
+    initialMapIndexOverride?: number;
+    initialSpawnXOverride?: number;
+    autoStartKaiBoss?: boolean;
   } | null>(null);
+  const [activeStoryChapter, setActiveStoryChapter] =
+    useState<StoryChapterId | null>(null);
+  const [seenStoryChapters, setSeenStoryChapters] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [doorOpen, setDoorOpen] = useState(false);
   const [doorKnocking, setDoorKnocking] = useState(false);
   const [doorMonsterOpen, setDoorMonsterOpen] = useState(false);
@@ -240,6 +261,11 @@ export function App() {
   const [showChaseGame, setShowChaseGame] = useState(false);
   const [showSewnBookModal, setShowSewnBookModal] = useState(false);
   const [showBossBattle, setShowBossBattle] = useState(false);
+  const [showMash2DFinalBattle, setShowMash2DFinalBattle] = useState(false);
+  const [visitedVillage, setVisitedVillage] = useState(false);
+  const [townQuestState, setTownQuestState] = useState<TownQuestState>(
+    INITIAL_TOWN_QUEST_STATE,
+  );
   const [showUnreachedGuardian, setShowUnreachedGuardian] = useState(false);
   const [unreachedCleared, setUnreachedCleared] = useState(false);
   const [showCaveGateCutscene, setShowCaveGateCutscene] = useState(false);
@@ -247,6 +273,7 @@ export function App() {
   const [showCaveKlotski, setShowCaveKlotski] = useState(false);
   const [caveKlotskiSolved, setCaveKlotskiSolved] = useState(false);
   const [showMaroBattle, setShowMaroBattle] = useState(false);
+  const [maroCheckpointStage, setMaroCheckpointStage] = useState<1 | 2 | 3>(1);
   const [showMaroMemory, setShowMaroMemory] = useState(false);
   const [showMashEndCutscene, setShowMashEndCutscene] = useState(false);
   const [showPostBossChoice, setShowPostBossChoice] = useState(false);
@@ -278,6 +305,8 @@ export function App() {
     () => new Set(),
   );
   const [loopMemory, setLoopMemory] = useState(() => loadLoopMemory());
+  const [savedSnapshot, setSavedSnapshot] = useState(() => loadRunSnapshot());
+  const goldenBossDryCountRef = useRef<number>(0);
 
   const [speech, setSpeech] = useState<FloatingSpeech | null>(null);
   const [burst, setBurst] = useState<BurstEvent | null>(null);
@@ -342,6 +371,7 @@ export function App() {
     // Sub-phase modals own their own internal BGM transitions while mounted
     if (
       showBossBattle ||
+      showMash2DFinalBattle ||
       showUnreachedGuardian ||
       showMaroBattle ||
       showMaroMemory ||
@@ -417,6 +447,17 @@ export function App() {
       return;
     }
 
+    // 2D Side-Scrolling Expedition Corridor BGM
+    if (activeExpedition) {
+      const expTrack =
+        activeExpedition.route.id === "canyon-cave" ||
+        activeExpedition.route.id === "crossroads-grave"
+          ? "fukakukuraiido"
+          : "fjordnosundakaze";
+      audioEngine.playBgm(expTrack, { fadeInMs: 900, fadeOutMs: 700 });
+      return;
+    }
+
     // Main world scenes
     if (activeScene === "hollow") {
       if (atmosphere.timeOfDay === "night") {
@@ -465,12 +506,14 @@ export function App() {
       audioEngine.playBgm(PENDING_SCENE_BGM.cave, { fadeOutMs: 1100 });
     }
   }, [
+    activeExpedition,
     activeScene,
     atmosphere.timeOfDay,
     corpsesEndingReason,
     doorMonsterOpen,
     screen,
     showBossBattle,
+    showMash2DFinalBattle,
     showCaveGateCutscene,
     showCaveKlotski,
     showChaseGame,
@@ -1041,12 +1084,27 @@ export function App() {
         next.add(activeScene);
         return next;
       });
+      if (
+        (activeScene === "forest" ||
+          activeScene === "crossroads" ||
+          activeScene === "lake" ||
+          activeScene === "grave" ||
+          activeScene === "canyon") &&
+        !seenStoryChapters.has(activeScene)
+      ) {
+        setSeenStoryChapters((prev) => {
+          const next = new Set(prev);
+          next.add(activeScene);
+          return next;
+        });
+        setActiveStoryChapter(activeScene);
+      }
       if (activeScene !== "hollow") {
         setScrollTab((prev) => (prev === "eggs" ? "items" : prev));
       }
       triggerAreaReveal(activeScene);
     }
-  }, [screen, activeScene, triggerAreaReveal]);
+  }, [screen, activeScene, seenStoryChapters, triggerAreaReveal]);
 
   const handleNavigateScene = useCallback(
     (scene: SceneId, bypassCaveGate = false, bypassExpedition = false) => {
@@ -1601,6 +1659,9 @@ export function App() {
   const resetWithLoopMemory = useCallback(
     (ending: LoopEndingKind | null) => {
       const nextMemory = recordLoopReset(loopMemory, ending, elapsedSeconds);
+    clearRunSnapshot();
+    setSavedSnapshot(null);
+    goldenBossDryCountRef.current = 0;
       setLoopMemory(nextMemory);
       setFoundItemIds(new Set());
       setSelectedItemId(HIDDEN_ITEMS[0]?.id ?? null);
@@ -1616,6 +1677,9 @@ export function App() {
       setShowChaseGame(false);
       setShowSewnBookModal(false);
       setShowBossBattle(false);
+      setShowMash2DFinalBattle(false);
+      setVisitedVillage(false);
+      setTownQuestState(INITIAL_TOWN_QUEST_STATE);
       setShowUnreachedGuardian(false);
       setUnreachedCleared(false);
       setShowCaveGateCutscene(false);
@@ -1623,6 +1687,7 @@ export function App() {
       setShowCaveKlotski(false);
       setCaveKlotskiSolved(false);
       setShowMaroBattle(false);
+      setMaroCheckpointStage(1);
       setShowMaroMemory(false);
       setShowMashEndCutscene(false);
       setShowPostBossChoice(false);
@@ -1648,6 +1713,8 @@ export function App() {
       setSelectedBait("normal");
       setInspectedHotspotIds(new Set());
       setActiveExpedition(null);
+      setActiveStoryChapter(null);
+      setSeenStoryChapters(new Set());
       setActiveScene("hollow");
       setDoorOpen(false);
       setDoorKnocking(false);
@@ -1725,15 +1792,112 @@ export function App() {
     setScreen("playing");
   }, []);
 
+  // Auto-save mid-run progress so refreshing does not wipe the current loop
+  useEffect(() => {
+    if (screen !== "playing") return;
+    const snap = {
+      activeScene,
+      visitedScenes: Array.from(visitedScenes),
+      foundItemIds: Array.from(foundItemIds),
+      discoveredEggIds: Array.from(discoveredEggIds),
+      unlockedClueIds: Array.from(unlockedClueIds),
+      inspectedHotspotIds: Array.from(inspectedHotspotIds),
+      caughtFishingIds: Array.from(caughtFishingIds),
+      canyonUnlocked,
+      hasGraveHint,
+      maroFedFish,
+      hasSnowKey,
+      graveSoulRevealed,
+      maroAwakened,
+      maroTrialCleared,
+      unreachedCleared,
+      caveKlotskiSolved,
+      caveShattered,
+      normalWorms,
+      goldenWorms,
+      selectedBait,
+      elapsedSeconds,
+      hintsUsed,
+      doorReinforced,
+      seenStoryChapters: Array.from(seenStoryChapters),
+    };
+    saveRunSnapshot(snap);
+  }, [
+    activeScene,
+    canyonUnlocked,
+    caughtFishingIds,
+    caveKlotskiSolved,
+    caveShattered,
+    discoveredEggIds,
+    doorReinforced,
+    elapsedSeconds,
+    foundItemIds,
+    goldenWorms,
+    graveSoulRevealed,
+    hasGraveHint,
+    hasSnowKey,
+    hintsUsed,
+    inspectedHotspotIds,
+    maroAwakened,
+    maroFedFish,
+    maroTrialCleared,
+    normalWorms,
+    screen,
+    seenStoryChapters,
+    selectedBait,
+    unlockedClueIds,
+    unreachedCleared,
+    visitedScenes,
+  ]);
+
+  const handleResumeSavedRun = useCallback(() => {
+    if (!savedSnapshot) return;
+    audioEngine.playHintPing();
+    if (!muted) {
+      audioEngine.setAmbience(true);
+      setAmbienceOn(true);
+    }
+    void preloadAssets(CRITICAL_HOLLOW_ASSETS);
+    setActiveScene(savedSnapshot.activeScene ?? "hollow");
+    setVisitedScenes(new Set(savedSnapshot.visitedScenes ?? ["hollow"]));
+    setFoundItemIds(new Set(savedSnapshot.foundItemIds ?? []));
+    setDiscoveredEggIds(new Set(savedSnapshot.discoveredEggIds ?? []));
+    setUnlockedClueIds(new Set(savedSnapshot.unlockedClueIds ?? []));
+    setInspectedHotspotIds(new Set(savedSnapshot.inspectedHotspotIds ?? []));
+    setCaughtFishingIds(new Set(savedSnapshot.caughtFishingIds ?? []));
+    setCanyonUnlocked(Boolean(savedSnapshot.canyonUnlocked));
+    setHasGraveHint(Boolean(savedSnapshot.hasGraveHint));
+    setMaroFedFish(Boolean(savedSnapshot.maroFedFish));
+    setHasSnowKey(Boolean(savedSnapshot.hasSnowKey));
+    setGraveSoulRevealed(Boolean(savedSnapshot.graveSoulRevealed));
+    setMaroAwakened(Boolean(savedSnapshot.maroAwakened));
+    setMaroTrialCleared(Boolean(savedSnapshot.maroTrialCleared));
+    setUnreachedCleared(Boolean(savedSnapshot.unreachedCleared));
+    setCaveKlotskiSolved(Boolean(savedSnapshot.caveKlotskiSolved));
+    setCaveShattered(Boolean(savedSnapshot.caveShattered));
+    setNormalWorms(savedSnapshot.normalWorms ?? 0);
+    setGoldenWorms(savedSnapshot.goldenWorms ?? 0);
+    setSelectedBait(savedSnapshot.selectedBait ?? "normal");
+    setElapsedSeconds(savedSnapshot.elapsedSeconds ?? 0);
+    setHintsUsed(savedSnapshot.hintsUsed ?? 0);
+    setDoorReinforced(Boolean(savedSnapshot.doorReinforced));
+    setSeenStoryChapters(new Set(savedSnapshot.seenStoryChapters ?? []));
+    setScreen("playing");
+  }, [muted, savedSnapshot]);
+
   if (screen === "title") {
     return (
       <TitleScreen
         muted={muted}
         bgmVolume={bgmVolume}
+        hasSavedRun={savedSnapshot !== null}
         onToggleMute={handleToggleMute}
         onChangeBgmVolume={handleChangeBgmVolume}
+        onResumeRun={handleResumeSavedRun}
         onStartNewJourney={() => {
           audioEngine.playHintPing();
+          clearRunSnapshot();
+          setSavedSnapshot(null);
           if (!muted) {
             audioEngine.setAmbience(true);
             setAmbienceOn(true);
@@ -2345,6 +2509,27 @@ export function App() {
                 setShowBossBattle(true);
               }}
               onTestMaroBattle={() => setShowMaroBattle(true)}
+              onTestKaiBattle={() => {
+                const villageRoute = EXPEDITION_ROUTES.find(
+                  (r) => r.id === "forest-crossroads",
+                );
+                if (!villageRoute) return;
+                setVisitedVillage(true);
+                setTownQuestState((prev) => ({
+                  ...prev,
+                  talkedBaron: true,
+                  talkedMarketWitness: true,
+                  talkedSquareWitness: true,
+                  talkedSimon: true,
+                }));
+                setActiveExpedition({
+                  route: villageRoute,
+                  entrySide: "a",
+                  initialMapIndexOverride: 4,
+                  initialSpawnXOverride: 1050,
+                  autoStartKaiBoss: true,
+                });
+              }}
               onChangeVolume={handleChangeVolume}
             />
           </div>
@@ -2424,6 +2609,28 @@ export function App() {
               onTestMaroBattle={() => {
                 setMobileDrawerOpen(false);
                 setShowMaroBattle(true);
+              }}
+              onTestKaiBattle={() => {
+                setMobileDrawerOpen(false);
+                const villageRoute = EXPEDITION_ROUTES.find(
+                  (r) => r.id === "forest-crossroads",
+                );
+                if (!villageRoute) return;
+                setVisitedVillage(true);
+                setTownQuestState((prev) => ({
+                  ...prev,
+                  talkedBaron: true,
+                  talkedMarketWitness: true,
+                  talkedSquareWitness: true,
+                  talkedSimon: true,
+                }));
+                setActiveExpedition({
+                  route: villageRoute,
+                  entrySide: "a",
+                  initialMapIndexOverride: 4,
+                  initialSpawnXOverride: 1050,
+                  autoStartKaiBoss: true,
+                });
               }}
               onChangeVolume={handleChangeVolume}
             />
@@ -2711,14 +2918,35 @@ export function App() {
         <BossBattleModal
           loopCount={loopMemory.loopCount}
           playerGender={playerGender}
-          canMaroRevive={loopMemory.clearedMaroBoss}
+          canMaroRevive={
+            loopMemory.clearedMaroBoss || maroTrialCleared || maroAwakened
+          }
           onVictory={() => {
             setShowBossBattle(false);
             setCaveShattered(true);
-            setShowMashEndCutscene(true);
+            setShowMash2DFinalBattle(true);
           }}
           onDefeat={(reasonText) => {
             setShowBossBattle(false);
+            setCorpsesEndingReason(reasonText);
+          }}
+        />
+      )}
+
+      {/* 2D Berserk Remnant Final Battle ("終焉殘軀・馬許") */}
+      {showMash2DFinalBattle && (
+        <MashRemnant2DBattleModal
+          loopCount={loopMemory.loopCount}
+          playerGender={playerGender}
+          canMaroRevive={
+            loopMemory.clearedMaroBoss || maroTrialCleared || maroAwakened
+          }
+          onVictory={() => {
+            setShowMash2DFinalBattle(false);
+            setShowMashEndCutscene(true);
+          }}
+          onDefeat={(reasonText) => {
+            setShowMash2DFinalBattle(false);
             setCorpsesEndingReason(reasonText);
           }}
         />
@@ -2728,9 +2956,12 @@ export function App() {
       {showMaroBattle && (
         <MaroBattleModal
           loopCount={loopMemory.loopCount}
+          initialStage={maroCheckpointStage}
+          onStageChange={setMaroCheckpointStage}
           onVictory={() => {
             setLoopMemory((prev) => markMaroBossCleared(prev));
             setMaroTrialCleared(true);
+            setMaroCheckpointStage(1);
             setShowMaroBattle(false);
             setShowMaroMemory(true);
           }}
@@ -2901,6 +3132,24 @@ export function App() {
           unlockedWormDig={hasGraveHint}
           normalWorms={normalWorms}
           goldenWorms={goldenWorms}
+          canQuickSkip={visitedScenes.has(
+            activeExpedition.entrySide === "a"
+              ? activeExpedition.route.sceneB
+              : activeExpedition.route.sceneA,
+          )}
+          forceGoldenBoss={goldenBossDryCountRef.current >= 3}
+          initialMapIndexOverride={activeExpedition.initialMapIndexOverride}
+          initialSpawnXOverride={activeExpedition.initialSpawnXOverride}
+          autoStartKaiBoss={activeExpedition.autoStartKaiBoss}
+          hasVisitedVillage={visitedVillage || visitedScenes.has("crossroads")}
+          townQuestState={townQuestState}
+          onUpdateTownQuest={setTownQuestState}
+          onEnterVillage={() => setVisitedVillage(true)}
+          onGoldenBossResult={(encountered) => {
+            goldenBossDryCountRef.current = encountered
+              ? 0
+              : goldenBossDryCountRef.current + 1;
+          }}
           onCollectWorm={(kind) => {
             if (kind === "golden") {
               setGoldenWorms((prev) => prev + 1);
@@ -2917,6 +3166,15 @@ export function App() {
         />
       )}
 
+      {/* First-Visit Chapter Story Cutscene */}
+      {activeStoryChapter && (
+        <StoryCutsceneModal
+          chapterId={activeStoryChapter}
+          playerGender={playerGender}
+          onComplete={() => setActiveStoryChapter(null)}
+        />
+      )}
+
       {/* World Map Modal */}
       {showWorldMap && (
         <WorldMapModal
@@ -2930,7 +3188,9 @@ export function App() {
       {/* Floating volume control during full-screen battles, cutscenes & endings */}
       {(showDarkModal ||
         activeExpedition !== null ||
+        activeStoryChapter !== null ||
         showBossBattle ||
+        showMash2DFinalBattle ||
         showUnreachedGuardian ||
         showMaroBattle ||
         showMaroMemory ||

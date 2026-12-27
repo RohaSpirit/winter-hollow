@@ -43,7 +43,30 @@ export interface EnemySpawnDef {
 export type PortalTarget =
   | { kind: "exit-a" }
   | { kind: "exit-b" }
-  | { kind: "map"; mapIndex: 0 | 1; spawnX: number };
+  | { kind: "map"; mapIndex: number; spawnX: number };
+
+export interface VillageBuildingDef {
+  id: string;
+  sprite: string;
+  x: number;
+  y: number;
+  height: number;
+  flip?: boolean;
+}
+
+export interface VillageNpcDef {
+  id: string;
+  name: string;
+  role: string;
+  sprite: string;
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  isHiddenLore?: boolean;
+  isHiddenBossTrigger?: boolean;
+  dismissiveLines?: readonly string[];
+  lines: readonly string[];
+}
 
 export interface PortalDef {
   id: string;
@@ -51,6 +74,7 @@ export interface PortalDef {
   y: number;
   label: string;
   accent: "frost" | "gold" | "violet";
+  variant?: "village";
   target: PortalTarget;
 }
 
@@ -71,6 +95,9 @@ export interface ExpeditionMapConfig {
   platformSnowColor: string;
   mapOffset: number;
   brightnessDay: number;
+  isSafeZone?: boolean;
+  buildings?: readonly VillageBuildingDef[];
+  npcs?: readonly VillageNpcDef[];
   platforms: readonly PlatformDef[];
   portals: readonly PortalDef[];
   enemies: readonly EnemySpawnDef[];
@@ -85,7 +112,7 @@ export interface ExpeditionRouteConfig {
   sceneBLabel: string;
   spawnFromA: number;
   spawnFromB: number;
-  maps: readonly [ExpeditionMapConfig, ExpeditionMapConfig];
+  maps: readonly ExpeditionMapConfig[];
 }
 
 export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
@@ -102,7 +129,7 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
     maps: [
       {
         id: "fc-1",
-        indexLabel: "區域 1 / 2",
+        indexLabel: "區域 1 / 7",
         name: "迷霧松林外徑",
         worldWidth: 1960,
         groundY: 530,
@@ -136,8 +163,9 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
             id: "fc1-to-2",
             x: 1840,
             y: 530,
-            label: "傳點：雪林三岔前哨 →",
-            accent: "violet",
+            label: "傳點：前往霜鐘村・村口 →",
+            accent: "gold",
+            variant: "village",
             target: { kind: "map", mapIndex: 1, spawnX: 195 },
           },
         ],
@@ -152,8 +180,430 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
         ],
       },
       {
+        id: "fc-village-gate",
+        indexLabel: "區域 2 / 7",
+        name: "霜鐘村・村口（城頭）",
+        worldWidth: 1120,
+        groundY: 530,
+        backdropDay: SCENE_ASSETS.villageGateBg,
+        backdropNight: SCENE_ASSETS.villageGateBg,
+        skyTop: "#1a2436",
+        skyBottom: "#3d4f6a",
+        groundTopColor: "#fef3c7",
+        groundMidColor: "#b48a64",
+        groundDeepColor: "#261a14",
+        platformWoodColor: "#4a3020",
+        platformSnowColor: "#fef3c7",
+        mapOffset: 0,
+        brightnessDay: 1.0,
+        isSafeZone: true,
+        platforms: [],
+        portals: [
+          {
+            id: "fc-vg-back",
+            x: 115,
+            y: 530,
+            label: "← 傳點：返回迷霧松林",
+            accent: "frost",
+            variant: "village",
+            target: { kind: "map", mapIndex: 0, spawnX: 1740 },
+          },
+          {
+            id: "fc-vg-next",
+            x: 785,
+            y: 530,
+            label: "傳點：前往舊市集街 →",
+            accent: "gold",
+            variant: "village",
+            target: { kind: "map", mapIndex: 2, spawnX: 195 },
+          },
+        ],
+        npcs: [
+          {
+            id: "npc-hunter-baron",
+            name: "守門老獵人・巴倫",
+            role: "霜鐘村城頭守門人",
+            sprite: SCENE_ASSETS.npcVillagerHunter,
+            x: 340,
+            y: 530,
+            facing: -1,
+            isHiddenLore: true,
+            lines: [
+              "「喔？竟然還有人能穿過迷霧松林來到霜鐘村……快進來烤烤燈火吧。」",
+              "「當年村裡鬧饑荒，大夥聽信謠言，親手把那個叫『馬羅』的小男孩趕進暴雪裡……其實我們每個人都有份。」",
+              "「自從馬許發動永冬儀式失控後，整座村子跟他們的家屬全被拖進了同一場輪迴。」",
+              "「白天大夥裝作無事，一到夜晚，未至者的黑影就會撲向城門——這就是我們的報應吧。」",
+            ],
+          },
+        ],
+        enemies: [
+          { id: "vg-nl1", kind: "lanternWisp", x: 460, y: 310, patrolMin: 240, patrolMax: 680, nightOnly: true },
+          { id: "vg-w1", kind: "wraith", x: 760, y: 315, patrolMin: 520, patrolMax: 960, nightOnly: true },
+        ],
+      },
+      {
+        id: "fc-village-market",
+        indexLabel: "區域 3 / 7",
+        name: "霜鐘村・舊市集街",
+        worldWidth: 1960,
+        groundY: 530,
+        backdropDay: SCENE_ASSETS.villageMarketBg,
+        backdropNight: SCENE_ASSETS.villageMarketBg,
+        skyTop: "#1c2235",
+        skyBottom: "#3c4866",
+        groundTopColor: "#fef3c7",
+        groundMidColor: "#a67f5e",
+        groundDeepColor: "#241812",
+        platformWoodColor: "#4a3020",
+        platformSnowColor: "#fef3c7",
+        mapOffset: 120,
+        brightnessDay: 0.96,
+        isSafeZone: true,
+        buildings: [
+          { id: "bldg-vm-0", sprite: SCENE_ASSETS.villageBldgLodge, x: 145, y: 530, height: 245, flip: true },
+          { id: "bldg-vm-1", sprite: SCENE_ASSETS.villageBldgChalet, x: 390, y: 530, height: 260 },
+          { id: "bldg-vm-2", sprite: SCENE_ASSETS.villageBldgHerb, x: 630, y: 530, height: 295 },
+          { id: "bldg-vm-3", sprite: SCENE_ASSETS.villageBldgGable, x: 790, y: 530, height: 315 },
+          { id: "bldg-vm-4", sprite: SCENE_ASSETS.villageBldgInn, x: 1015, y: 530, height: 275, flip: true },
+          { id: "bldg-vm-5", sprite: SCENE_ASSETS.villageBldgSmithy, x: 1320, y: 530, height: 260 },
+          { id: "bldg-vm-6", sprite: SCENE_ASSETS.villageBldgCottage, x: 1585, y: 530, height: 265, flip: true },
+          { id: "bldg-vm-7", sprite: SCENE_ASSETS.villageBldgLodge, x: 1845, y: 530, height: 245 },
+        ],
+        platforms: [],
+        portals: [
+          {
+            id: "fc-vm-back",
+            x: 115,
+            y: 530,
+            label: "← 傳點：返回村口（城頭）",
+            accent: "frost",
+            variant: "village",
+            target: { kind: "map", mapIndex: 1, spawnX: 785 },
+          },
+          {
+            id: "fc-vm-next",
+            x: 1840,
+            y: 530,
+            label: "傳點：前往鐘樓廣場（村中） →",
+            accent: "gold",
+            variant: "village",
+            target: { kind: "map", mapIndex: 3, spawnX: 195 },
+          },
+        ],
+        npcs: [
+          {
+            id: "npc-postman-wayne",
+            name: "雪村郵差・韋恩",
+            role: "霜鐘村郵遞員",
+            sprite: SCENE_ASSETS.npcVillagerPostman,
+            x: 470,
+            y: 530,
+            facing: 1,
+            isHiddenLore: true,
+            lines: [
+              "「這封蓋著火漆的信……是馬許在儀式失控前託我寄給馬羅的，信封上寫著『等雪停了就一起回家』。」",
+              "「可那天過後村子就被封死了，郵袋裡的信一封也送不出去，只能在市集裡一日又一日地抱著它。」",
+            ],
+          },
+          {
+            id: "npc-peddler-gray",
+            name: "舊市集商販・格雷",
+            role: "市集帳房",
+            sprite: SCENE_ASSETS.npcVillagerPeddler,
+            x: 960,
+            y: 530,
+            facing: -1,
+            isHiddenLore: true,
+            lines: [
+              "「咳咳……別看這帳本了，每一頁的日期都凍死在儀式發動的那一晚。」",
+              "「我還記得馬羅來求我借半塊炭火的模樣……我嫌他晦氣，用木棍把門閂死，連鐵匠鋪也配合著鍛造鐵鍊封住山路。」",
+              "「結果儀式把所有傷害過他們、甚至只是旁觀的家人全鎖進這座雪鎮。每晚聽見未至者在屋簷外刮門，我都懷疑那是我們自己造的孽……」",
+            ],
+          },
+          {
+            id: "npc-warrior-gar",
+            name: "落魄戰士・加爾",
+            role: "斷劍傭兵",
+            sprite: SCENE_ASSETS.npcVillagerBrokenblade,
+            x: 1440,
+            y: 530,
+            facing: -1,
+            isHiddenLore: true,
+            lines: [
+              "「別盯著這把斷劍看……它是在祈願所的鐘聲碎裂那一刻被斬斷的。」",
+              "「當年村裡花錢請來的那個兜帽魔劍士對馬羅下死手時，我明明就在旁邊，卻連拔劍阻止的勇氣都沒有。」",
+              "「他現在還站在前方的殘鐘祈願所裡……若你敢靠近他，千萬別輕敵。」",
+            ],
+          },
+        ],
+        enemies: [],
+      },
+      {
+        id: "fc-village-center",
+        indexLabel: "區域 4 / 7",
+        name: "霜鐘村・鐘樓廣場（村中）",
+        worldWidth: 1960,
+        groundY: 530,
+        backdropDay: SCENE_ASSETS.villageCenterBg,
+        backdropNight: SCENE_ASSETS.villageCenterBg,
+        skyTop: "#1f2739",
+        skyBottom: "#44526e",
+        groundTopColor: "#fef3c7",
+        groundMidColor: "#a88468",
+        groundDeepColor: "#241914",
+        platformWoodColor: "#4a3020",
+        platformSnowColor: "#fef3c7",
+        mapOffset: 180,
+        brightnessDay: 1.0,
+        isSafeZone: true,
+        buildings: [
+          { id: "bldg-vc-0", sprite: SCENE_ASSETS.villageBldgCottage, x: 145, y: 530, height: 255, flip: true },
+          { id: "bldg-vc-1", sprite: SCENE_ASSETS.villageBldgDuplex, x: 405, y: 530, height: 250 },
+          { id: "bldg-vc-2", sprite: SCENE_ASSETS.villageBldgBakery, x: 690, y: 530, height: 290 },
+          { id: "bldg-vc-3", sprite: SCENE_ASSETS.villageBldgTownhall, x: 945, y: 530, height: 335 },
+          { id: "bldg-vc-4", sprite: SCENE_ASSETS.villageBldgRoundtower, x: 1200, y: 530, height: 300 },
+          { id: "bldg-vc-5", sprite: SCENE_ASSETS.villageBldgManor, x: 1470, y: 530, height: 285 },
+          { id: "bldg-vc-6", sprite: SCENE_ASSETS.villageBldgCottage, x: 1720, y: 530, height: 260 },
+          { id: "bldg-vc-7", sprite: SCENE_ASSETS.villageBldgChalet, x: 1925, y: 530, height: 250, flip: true },
+        ],
+        platforms: [],
+        portals: [
+          {
+            id: "fc-vc-back",
+            x: 115,
+            y: 530,
+            label: "← 傳點：返回舊市集街",
+            accent: "frost",
+            variant: "village",
+            target: { kind: "map", mapIndex: 2, spawnX: 1740 },
+          },
+          {
+            id: "fc-vc-next",
+            x: 1840,
+            y: 530,
+            label: "傳點：前往殘鐘祈願所 →",
+            accent: "gold",
+            variant: "village",
+            target: { kind: "map", mapIndex: 4, spawnX: 195 },
+          },
+        ],
+        npcs: [
+          {
+            id: "npc-healer-lena",
+            name: "雪村女療師・蕾娜",
+            role: "草藥療癒師",
+            sprite: SCENE_ASSETS.npcVillagerHealer,
+            x: 380,
+            y: 530,
+            facing: 1,
+            isHiddenLore: true,
+            lines: [
+              "「我提著藥箱趕到鐘樓外時，雪已經把小小的腳印全都蓋住了……」",
+              "「藥草能治好凍傷，卻治不好整座村子一起背負的愧疚與輪迴。」",
+            ],
+          },
+          {
+            id: "npc-grandma-martha",
+            name: "麵包店奶奶・瑪莎",
+            role: "霜鐘村烘焙屋",
+            sprite: SCENE_ASSETS.npcVillagerGrandma,
+            x: 720,
+            y: 530,
+            facing: 1,
+            isHiddenLore: true,
+            lines: [
+              "「孩子，你的圍巾都被雪沾濕了……這籃剛出爐的麵包雖然暖不了整片雪林，至少能讓心裡踏實些。」",
+              "「其實……當年長老與村公所蓋下驅逐告示的印章、不准任何人接濟馬羅時，我因為害怕被鄰居排擠，只敢在半夜把冷掉的麵包碎屑丟在門外。」",
+              "「現在每天黎明我都重烤同一批麵包，卻永遠無法走出這座廣場。如果三岔路西邊的墓碑還有人在哭，請替我向馬羅道個歉吧……」",
+            ],
+          },
+          {
+            id: "npc-boy-di",
+            name: "冬日男孩・小迪",
+            role: "村莊後代",
+            sprite: SCENE_ASSETS.npcVillagerBoy,
+            x: 1080,
+            y: 530,
+            facing: -1,
+            isHiddenLore: true,
+            lines: [
+              "「這隻布兔是我出生以來唯一的玩具……媽媽說，只要我乖乖待在廣場上，冬天總有一天會結束。」",
+              "「可是大人們每次經過殘鐘祈願所的時候，為什麼都會發抖呢？」",
+            ],
+          },
+          {
+            id: "npc-girl-ciel",
+            name: "旅人少女・希兒",
+            role: "鐘樓廣場守望者",
+            sprite: SCENE_ASSETS.npcVillagerGirl,
+            x: 1460,
+            y: 530,
+            facing: -1,
+            isHiddenLore: true,
+            lines: [
+              "「叮鈴、叮鈴……我手上的銀鈴明明是迎春用的，到了這裡卻只會發出冰塊碰撞的聲音。」",
+              "「鐘樓的時針從儀式失控那晚起就停在午夜十二點。我的父兄當年也參與了把馬羅鎖在林外的決議。」",
+              "「這場輪迴把我們與他們的罪綁在一起……只有解除馬許的執念，這座村子才能真正迎來明天。」",
+            ],
+          },
+        ],
+        enemies: [],
+      },
+      {
+        id: "fc-village-shrine",
+        indexLabel: "區域 5 / 7",
+        name: "霜鐘村・殘鐘祈願所",
+        worldWidth: 1960,
+        groundY: 530,
+        backdropDay: SCENE_ASSETS.villageShrineBg,
+        backdropNight: SCENE_ASSETS.villageShrineBg,
+        skyTop: "#141a2c",
+        skyBottom: "#2c3856",
+        groundTopColor: "#e2e8f0",
+        groundMidColor: "#8b7f8e",
+        groundDeepColor: "#171422",
+        platformWoodColor: "#3b2c3a",
+        platformSnowColor: "#f1f5f9",
+        mapOffset: 80,
+        brightnessDay: 0.92,
+        isSafeZone: true,
+        platforms: [],
+        portals: [
+          {
+            id: "fc-vs-back",
+            x: 115,
+            y: 530,
+            label: "← 傳點：返回鐘樓廣場（村中）",
+            accent: "frost",
+            variant: "village",
+            target: { kind: "map", mapIndex: 3, spawnX: 1740 },
+          },
+          {
+            id: "fc-vs-next",
+            x: 1840,
+            y: 530,
+            label: "傳點：前往北境城尾（城尾） →",
+            accent: "gold",
+            variant: "village",
+            target: { kind: "map", mapIndex: 5, spawnX: 195 },
+          },
+        ],
+        npcs: [
+          {
+            id: "npc-gloves-simon",
+            name: "含淚的父親・賽門",
+            role: "紅手套拾獲者",
+            sprite: SCENE_ASSETS.npcVillagerGloves,
+            x: 470,
+            y: 530,
+            facing: 1,
+            isHiddenLore: true,
+            lines: [
+              "「這雙小小紅手套，是我那天早上在裂開的大鐘底下撿到的……上面還留著沒有融化的雪。」",
+              "「每次看著它，我就會想起馬羅最後倒下的地方。我們欠那個孩子太多太多了……」",
+            ],
+          },
+          {
+            id: "npc-widow-irene",
+            name: "祈願所婦人・艾琳",
+            role: "受牽連的村民家屬",
+            sprite: SCENE_ASSETS.npcVillagerWidow,
+            x: 760,
+            y: 530,
+            facing: -1,
+            isHiddenLore: true,
+            lines: [
+              "「這口青銅大鐘在儀式崩塌那晚裂成了兩半……祈願所的蠟燭每天都會自己重新點亮，就像我們怎麼也逃不出的這一天。」",
+              "「如果你見到馬羅的靈魂，請告訴他……我們真的後悔了。」",
+            ],
+          },
+          {
+            id: "boss-silent-swordsman-npc",
+            name: "沉默的劍士",
+            role: "碎鐘旁的異鄉客",
+            sprite: SCENE_ASSETS.bossSilentSwordsman,
+            x: 1290,
+            y: 530,
+            facing: -1,
+            isHiddenLore: true,
+            isHiddenBossTrigger: true,
+            dismissiveLines: [
+              "「……別煩我，旅人。這座鐘下沒有你要找的東西。」",
+              "「收起你的好奇心，你還不夠資格過問那晚的雪。」",
+            ],
+            lines: [
+              "「那天的雪很大……但我記得，我的劍沒有偏。」",
+              "「村裡的人給我金幣與糧食，要我替這座冬天『除掉禍根』。我只是收錢辦事——直到那孩子倒在鐘下，整座村子的時間也跟著碎了。」",
+              "「……既然你已經聽見了碎鐘下的真相，就拔出你的光吧，旅人——讓我見識『負罪之劍・凱』究竟值不值得被寬恕。」",
+            ],
+          },
+        ],
+        enemies: [],
+      },
+      {
+        id: "fc-village-tail",
+        indexLabel: "區域 6 / 7",
+        name: "霜鐘村・北境城尾（城尾）",
+        worldWidth: 1120,
+        groundY: 530,
+        backdropDay: SCENE_ASSETS.villageGateBg,
+        backdropNight: SCENE_ASSETS.villageGateBg,
+        skyTop: "#0e1526",
+        skyBottom: "#23304c",
+        groundTopColor: "#dbeafe",
+        groundMidColor: "#859bb8",
+        groundDeepColor: "#111827",
+        platformWoodColor: "#3b291d",
+        platformSnowColor: "#eff6ff",
+        mapOffset: 480,
+        brightnessDay: 0.86,
+        isSafeZone: true,
+        platforms: [],
+        portals: [
+          {
+            id: "fc-vt-back",
+            x: 115,
+            y: 530,
+            label: "← 傳點：返回殘鐘祈願所",
+            accent: "frost",
+            variant: "village",
+            target: { kind: "map", mapIndex: 4, spawnX: 1740 },
+          },
+          {
+            id: "fc-vt-next",
+            x: 785,
+            y: 530,
+            label: "傳點：離開村鎮前往三岔前哨 →",
+            accent: "violet",
+            variant: "village",
+            target: { kind: "map", mapIndex: 6, spawnX: 195 },
+          },
+        ],
+        npcs: [
+          {
+            id: "npc-watchman-roland",
+            name: "城尾守夜人・羅蘭",
+            role: "北境柵欄守衛",
+            sprite: SCENE_ASSETS.npcVillagerWatchman,
+            x: 420,
+            y: 530,
+            facing: -1,
+            isHiddenLore: true,
+            lines: [
+              "「站住——喔，是你。走出這道城尾柵欄，前面就是通往雪林三岔路的荒野了。」",
+              "「我每天晚上都在這裡舉著長槍燈火抵禦未至者。那些黑色的遊魂，說穿了是被大雪與愧疚吞沒的執念本身。」",
+              "「我們這些被捲進儀式的村民與家屬已經逃不掉了……但你還有機會走到山洞盡頭，替馬許與馬羅、也替整座霜鐘村畫下句點。」",
+            ],
+          },
+        ],
+        enemies: [
+          { id: "vt-nl1", kind: "lanternWisp", x: 460, y: 300, patrolMin: 240, patrolMax: 680, nightOnly: true },
+          { id: "vt-w1", kind: "wraith", x: 780, y: 310, patrolMin: 520, patrolMax: 960, nightOnly: true },
+        ],
+      },
+      {
         id: "fc-2",
-        indexLabel: "區域 2 / 2",
+        indexLabel: "區域 7 / 7",
         name: "雪林三岔前哨",
         worldWidth: 2120,
         groundY: 530,
@@ -180,9 +630,10 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
             id: "fc2-back-1",
             x: 115,
             y: 530,
-            label: "← 傳點：返回迷霧松林",
-            accent: "violet",
-            target: { kind: "map", mapIndex: 0, spawnX: 1740 },
+            label: "← 傳點：返回北境城尾（城尾）",
+            accent: "gold",
+            variant: "village",
+            target: { kind: "map", mapIndex: 5, spawnX: 785 },
           },
           {
             id: "fc2-exit-b",

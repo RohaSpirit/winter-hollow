@@ -1,7 +1,70 @@
-import type { LoopEndingKind, LoopMemory, PlayerGender } from "@/types";
+import type {
+  BaitKind,
+  ClueId,
+  LoopEndingKind,
+  LoopMemory,
+  PlayerGender,
+  SceneId,
+} from "@/types";
 
 const LOOP_MEMORY_KEY = "winter-hollow:loop-memory";
 const PLAYER_GENDER_KEY = "winter-hollow:player-gender";
+const RUN_SNAPSHOT_KEY = "winter-hollow:run-snapshot";
+
+export interface RunSnapshot {
+  activeScene: SceneId;
+  visitedScenes: SceneId[];
+  foundItemIds: string[];
+  discoveredEggIds: string[];
+  unlockedClueIds: ClueId[];
+  inspectedHotspotIds: string[];
+  caughtFishingIds: string[];
+  canyonUnlocked: boolean;
+  hasGraveHint: boolean;
+  maroFedFish: boolean;
+  hasSnowKey: boolean;
+  graveSoulRevealed: boolean;
+  maroAwakened: boolean;
+  maroTrialCleared: boolean;
+  unreachedCleared: boolean;
+  caveKlotskiSolved: boolean;
+  caveShattered: boolean;
+  normalWorms: number;
+  goldenWorms: number;
+  selectedBait: BaitKind;
+  elapsedSeconds: number;
+  hintsUsed: number;
+  doorReinforced: boolean;
+  seenStoryChapters?: string[];
+}
+
+export function loadRunSnapshot(): RunSnapshot | null {
+  try {
+    const raw = window.localStorage.getItem(RUN_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<RunSnapshot>;
+    if (!parsed || typeof parsed.activeScene !== "string") return null;
+    return parsed as RunSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+export function saveRunSnapshot(snapshot: RunSnapshot): void {
+  try {
+    window.localStorage.setItem(RUN_SNAPSHOT_KEY, JSON.stringify(snapshot));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearRunSnapshot(): void {
+  try {
+    window.localStorage.removeItem(RUN_SNAPSHOT_KEY);
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function loadPlayerGender(): PlayerGender | null {
   try {
