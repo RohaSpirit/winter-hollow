@@ -10,19 +10,20 @@ export const CUTSCENE_STEP_CLASS =
   "font-mono text-xs font-medium tracking-wider text-parchment/50 sm:text-sm";
 
 export const CUTSCENE_LINE_CLASS =
-  "mt-2 font-serif-story text-lg font-semibold leading-relaxed sm:text-xl lg:text-2xl xl:text-[26px]";
+  "mt-1.5 font-serif-story text-base font-semibold leading-relaxed sm:mt-2 sm:text-lg lg:text-xl xl:text-2xl";
 
 export const CUTSCENE_SUBLINE_CLASS =
-  "mt-2 text-sm leading-relaxed text-parchment/82 sm:text-base lg:text-lg xl:text-[19px]";
+  "mt-1.5 text-xs leading-relaxed text-parchment/82 sm:mt-2 sm:text-sm lg:text-base xl:text-lg";
 
 export const CUTSCENE_PREV_BTN_CLASS =
-  "cursor-pointer rounded-xl border border-[#e7cfa3]/30 bg-white/10 px-4 py-3 text-sm font-semibold text-parchment/90 transition hover:bg-white/20 sm:text-base";
+  "cursor-pointer rounded-xl border border-[#e7cfa3]/30 bg-white/10 px-3.5 py-2 text-xs font-semibold text-parchment/90 transition hover:bg-white/20 sm:px-4 sm:py-2.5 sm:text-sm";
 
 export const CUTSCENE_NEXT_BTN_CLASS =
-  "cursor-pointer rounded-xl border border-amber-glow/50 bg-amber-warm px-6 py-3 text-sm font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90 sm:text-base";
+  "cursor-pointer rounded-xl border border-amber-glow/50 bg-amber-warm px-4 py-2 text-xs font-bold text-parchment shadow-lg transition hover:bg-amber-warm/90 sm:px-6 sm:py-2.5 sm:text-sm";
 
 interface CutsceneDialogueBoxProps {
   accent?: CutsceneDialogueAccent | undefined;
+  compact?: boolean | undefined;
   className?: string | undefined;
   onClick?: MouseEventHandler<HTMLDivElement> | undefined;
   children: ReactNode;
@@ -64,12 +65,16 @@ const ACCENT_STYLES: Record<
  */
 export function CutsceneDialogueBox({
   accent = "gold",
+  compact = false,
   className = "",
   onClick,
   children,
 }: CutsceneDialogueBoxProps) {
   const palette = ACCENT_STYLES[accent];
-  const shellClass = `relative flex min-h-[136px] w-full shrink-0 flex-col justify-center overflow-hidden border-t-2 ${palette.outerBorder} bg-[linear-gradient(180deg,#1d1614_0%,#120f15_100%)] px-7 py-5 text-parchment sm:min-h-[164px] sm:px-10 sm:py-7 lg:min-h-[188px] lg:px-12 lg:py-8`;
+  const paddingClass = compact
+    ? "min-h-0 px-4 py-3 sm:px-6 sm:py-3.5 lg:px-8 lg:py-4"
+    : "min-h-[112px] px-5 py-3.5 sm:min-h-[144px] sm:px-8 sm:py-5 lg:min-h-[164px] lg:px-10 lg:py-6";
+  const shellClass = `relative flex w-full shrink-0 flex-col justify-center overflow-hidden border-t-2 ${palette.outerBorder} bg-[linear-gradient(180deg,#1d1614_0%,#120f15_100%)] text-parchment ${paddingClass}`;
 
   return (
     <div onClick={onClick} className={`${shellClass} ${className}`}>

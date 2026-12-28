@@ -68,6 +68,10 @@ export function MaroEndingModal({
             : "你解下厚重的格紋圍巾，感受春風拂過臉龐，伸手迎向從指間灑落的暖陽。"}
         </p>
 
+        <p className="mt-2 max-w-2xl font-(--font-serif-story) text-xs leading-relaxed text-[#bae6fd]/85 sm:text-sm">
+          霜鐘村口，守夜二十年的灰紫斗篷劍士凱望著奔跑而來的孩子，這一次沒有拔出「黎明」，只是靜靜起身，跟著走過融雪。幾個月後，女孩拎著那雙右腳補了紅皮的舊靴子跑來：「凱叔叔！我的鞋子穿不下了——這次是我長大了嗎？」凱微笑點頭，一滴眼淚落在舊靴子上：「是啊。真好啊……妳終於長大了。」
+        </p>
+
         <div className="mt-5 rounded-full border border-amber-glow/35 bg-[#24160b]/75 px-5 py-2 text-xs text-[#ffe5a3]/90">
           第 {loopCount} 輪真結局 · 耗時 {mins > 0 ? `${mins} 分 ` : ""}
           {secs} 秒 · 馬羅與所有旅人皆已安息
