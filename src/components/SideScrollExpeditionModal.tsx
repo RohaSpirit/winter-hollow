@@ -443,6 +443,28 @@ export function SideScrollExpeditionModal({
   const silentBossDefeatStepRef = useRef(silentBossDefeatStep);
   silentBossDefeatStepRef.current = silentBossDefeatStep;
 
+  const [pureAwakenDialogStep, setPureAwakenDialogStep] = useState<
+    number | null
+  >(null);
+  const pureAwakenDialogStepRef = useRef(pureAwakenDialogStep);
+  pureAwakenDialogStepRef.current = pureAwakenDialogStep;
+
+  const PURE_AWAKEN_SLIDES = [
+    {
+      speaker: "負罪之劍・凱",
+      accent: "frost" as const,
+      line: "「七種魔法，七種色彩……二十年前我強行催動七曜而留下的裂痕，至今仍未癒合。」",
+      subline:
+        "「可就算只有這一瞬……我也想再一次，看見那道不曾猶豫的白光！」",
+    },
+    {
+      speaker: "純白劍聖・凱",
+      accent: "gold" as const,
+      line: "「以此劍——『黎明』！七曜合一，化為無垢之白！」",
+      subline: "「旅人，接下這把曾守護王國的最後之劍吧！」",
+    },
+  ];
+
   const KAI_DEFEAT_CUTSCENE_SLIDES = [
     {
       speaker: "負罪之劍・凱",
@@ -852,6 +874,34 @@ export function SideScrollExpeditionModal({
     imgFxDimensionSlash.src = SCENE_ASSETS.fxDimensionSlashSheet;
     const imgFxGoldenThunder = new Image();
     imgFxGoldenThunder.src = SCENE_ASSETS.fxGoldenThunderSheet;
+    const imgWhiteIdle = new Image();
+    imgWhiteIdle.src = SCENE_ASSETS.kaiWhiteIdleSheet;
+    const imgWhiteHover = new Image();
+    imgWhiteHover.src = SCENE_ASSETS.kaiWhiteHoverSheet;
+    const imgWhiteAwaken = new Image();
+    imgWhiteAwaken.src = SCENE_ASSETS.kaiWhiteAwakenSheet;
+    const imgWhiteDaybreak = new Image();
+    imgWhiteDaybreak.src = SCENE_ASSETS.kaiWhiteDaybreakSheet;
+    const imgWhiteEcho = new Image();
+    imgWhiteEcho.src = SCENE_ASSETS.kaiWhiteEchoSheet;
+    const imgWhiteExcalibur = new Image();
+    imgWhiteExcalibur.src = SCENE_ASSETS.kaiWhiteExcaliburSheet;
+    const imgWhiteHeaven = new Image();
+    imgWhiteHeaven.src = SCENE_ASSETS.kaiWhiteHeavenSheet;
+    const imgWhiteRelease = new Image();
+    imgWhiteRelease.src = SCENE_ASSETS.kaiWhiteReleaseSheet;
+    const imgWhiteFinale = new Image();
+    imgWhiteFinale.src = SCENE_ASSETS.kaiWhiteFinaleSheet;
+    const imgWhiteLow = new Image();
+    imgWhiteLow.src = SCENE_ASSETS.kaiWhiteLowSheet;
+    const imgWhiteParry = new Image();
+    imgWhiteParry.src = SCENE_ASSETS.kaiWhiteParrySheet;
+    const imgWhitePlunge = new Image();
+    imgWhitePlunge.src = SCENE_ASSETS.kaiWhitePlungeSheet;
+    const imgWhiteRise = new Image();
+    imgWhiteRise.src = SCENE_ASSETS.kaiWhiteRiseSheet;
+    const imgWhiteThrust = new Image();
+    imgWhiteThrust.src = SCENE_ASSETS.kaiWhiteThrustSheet;
     const imgFxIceComet = new Image();
     imgFxIceComet.src = SCENE_ASSETS.fxIceCometOrbSheet;
     const imgFxIceSpike = new Image();
@@ -1434,6 +1484,19 @@ export function SideScrollExpeditionModal({
       | "dimensionSlash"
       | "crimsonRain"
       | "skyThunder"
+      | "pureAwaken"
+      | "pureDaybreak"
+      | "pureEcho"
+      | "pureRelease"
+      | "pureExcalibur"
+      | "pureHeaven"
+      | "pureFinale"
+      | "pureLow"
+      | "pureParry"
+      | "purePlunge"
+      | "pureRise"
+      | "pureThrust"
+      | "pureRevert"
       | "ultimate";
 
     const SILENT_SKILL_LABELS: Record<SilentBossAction, string> = {
@@ -1453,11 +1516,25 @@ export function SideScrollExpeditionModal({
       dimensionSlash: "空間・次元碎裂斬",
       crimsonRain: "飛空・猩紅火雨",
       skyThunder: "飛空・高空黃金雷霆",
+      pureAwaken: "七曜合一・純白覺醒",
+      pureDaybreak: "純白・黎明破曉",
+      pureEcho: "純白・七曜殘影連斬",
+      pureRelease: "純白・七曜解放",
+      pureExcalibur: "純白・誓約黎明劍",
+      pureHeaven: "純白・天界裁決",
+      pureFinale: "終式・無垢之白",
+      pureLow: "純白・低身斷雪斬",
+      pureParry: "純白・神聖格擋反擊",
+      purePlunge: "純白・蒼穹墜斬",
+      pureRise: "純白・昇華聖斬",
+      pureThrust: "純白・無垢聖刺",
+      pureRevert: "純白退散・七曜歸寂",
       ultimate: "大招・終式・古木藤刺",
     };
 
     interface SilentBossState {
       active: boolean;
+      phase: 1 | 2;
       x: number;
       y: number;
       facing: 1 | -1;
@@ -1522,6 +1599,21 @@ export function SideScrollExpeditionModal({
         active: number;
         struck: boolean;
       }>;
+      pureBeams: Array<{
+        x: number;
+        y: number;
+        dir: 1 | -1;
+        len: number;
+        life: number;
+        maxLife: number;
+      }>;
+      pureShield: number;
+      pureEchoRifts: Array<{
+        x: number;
+        y: number;
+        warn: number;
+        active: number;
+      }>;
     }
     let silentBoss: SilentBossState | null = null;
 
@@ -1546,42 +1638,166 @@ export function SideScrollExpeditionModal({
 
     const damageSilentBoss = (dmg: number, knockDir: number) => {
       if (!silentBoss || !silentBoss.active) return;
-      if (silentBoss.action === "thrust") {
-        emitSparks(silentBoss.x, silentBoss.y - 72, "#fde047", 8);
+      const isDaybreakDashing =
+        silentBoss.action === "pureDaybreak" &&
+        silentBoss.actionTimer / silentBoss.actionDur >= 0.25 &&
+        silentBoss.actionTimer / silentBoss.actionDur < 0.78;
+      const isPureThrustDashing =
+        silentBoss.action === "pureThrust" &&
+        silentBoss.actionTimer / silentBoss.actionDur >= 0.3 &&
+        silentBoss.actionTimer / silentBoss.actionDur < 0.85;
+      const isPureParrying =
+        silentBoss.action === "pureParry" &&
+        silentBoss.actionTimer / silentBoss.actionDur < 0.68;
+      if (
+        silentBoss.action === "thrust" ||
+        silentBoss.action === "pureAwaken" ||
+        silentBoss.action === "pureRevert" ||
+        isDaybreakDashing ||
+        isPureThrustDashing ||
+        isPureParrying
+      ) {
+        emitSparks(
+          silentBoss.x,
+          silentBoss.y - 72,
+          silentBoss.phase === 2 ? "#ffffff" : "#fde047",
+          8,
+        );
         popups.push({
           x: silentBoss.x + (Math.random() - 0.5) * 20,
           y: silentBoss.y - 145,
           vy: -60,
-          text: "✦ 聖光無敵",
-          color: "#fde047",
+          text:
+            silentBoss.action === "pureAwaken"
+              ? "✦ 七曜合一"
+              : isPureParrying
+                ? "⚔ 純白格擋！"
+                : silentBoss.phase === 2
+                  ? "✦ 銀白無敵"
+                  : "✦ 聖光無敵",
+          color: silentBoss.phase === 2 ? "#ffffff" : "#fde047",
           life: 0.45,
         });
         audioEngine.playHintPing();
         return;
       }
+
+      if (silentBoss.phase === 2 && silentBoss.pureShield > 0) {
+        silentBoss.pureShield = Math.max(0, silentBoss.pureShield - dmg);
+        silentBoss.hitFlash = 0.1;
+        emitSparks(silentBoss.x, silentBoss.y - 75, "#e2e8f0", 12);
+        popups.push({
+          x: silentBoss.x + (Math.random() - 0.5) * 20,
+          y: silentBoss.y - 145,
+          vy: -70,
+          text: silentBoss.pureShield <= 0 ? "✦ 護盾碎裂！" : `護盾 -${dmg}`,
+          color: silentBoss.pureShield <= 0 ? "#fde047" : "#f8fafc",
+          life: 0.65,
+        });
+        if (silentBoss.pureShield <= 0) {
+          audioEngine.playDoorSlam();
+          spawnHitRing(silentBoss.x, silentBoss.y - 72, 180, "#ffffff", 0.42, true);
+          emitSparks(silentBoss.x, silentBoss.y - 72, "#ffffff", 28);
+        }
+        return;
+      }
+
       silentBoss.hp = Math.max(0, silentBoss.hp - dmg);
       silentBoss.hitFlash = 0.14;
-      if (silentBoss.action !== "ultimate") {
+      if (
+        silentBoss.phase !== 2 &&
+        silentBoss.action !== "ultimate" &&
+        silentBoss.action !== "pureFinale"
+      ) {
         silentBoss.x = Math.max(
           160,
           Math.min(cfg.worldWidth - 160, silentBoss.x + knockDir * 8),
         );
       }
-      emitSparks(silentBoss.x, silentBoss.y - 75, "#7dd3fc", 10);
+      emitSparks(
+        silentBoss.x,
+        silentBoss.y - 75,
+        silentBoss.phase === 2 ? "#ffffff" : "#7dd3fc",
+        10,
+      );
       popups.push({
         x: silentBoss.x + (Math.random() - 0.5) * 20,
         y: silentBoss.y - 145,
         vy: -70,
         text: `-${dmg}`,
-        color: "#bae6fd",
+        color: silentBoss.phase === 2 ? "#f8fafc" : "#bae6fd",
         life: 0.6,
       });
+
+      // Trigger Phase 2: Seven-Luminaries Unified Pure White Form at <= 50% HP
+      if (
+        silentBoss.hp > 0 &&
+        silentBoss.hp <= silentBoss.maxHp * 0.5 &&
+        silentBoss.phase === 1
+      ) {
+        silentBoss.phase = 2;
+        silentBoss.pureShield = 180;
+        silentBoss.action = "pureAwaken";
+        silentBoss.actionTimer = 0;
+        silentBoss.actionDur = 2.65;
+        silentBoss.didStrike = false;
+        silentBoss.comboQueue.length = 0;
+        silentBoss.y = cfg.groundY;
+        silentBoss.dashVx = 0;
+        audioEngine.playDoorMonsterOpen();
+        setPureAwakenDialogStep(0);
+        const sevenColors = [
+          "#ef4444",
+          "#f97316",
+          "#fde047",
+          "#4ade80",
+          "#38bdf8",
+          "#818cf8",
+          "#c084fc",
+        ];
+        for (const col of sevenColors) {
+          emitSparks(silentBoss.x, silentBoss.y - 76, col, 8);
+        }
+        emitSparks(silentBoss.x, silentBoss.y - 76, "#ffffff", 30);
+        spawnHitRing(silentBoss.x, silentBoss.y - 72, 240, "#ffffff", 0.55, true);
+        setBossTitleReveal({
+          id: Date.now() + Math.random(),
+          variant: "boss",
+          eyebrow: "PHASE 2 · 七曜合一",
+          title: "純白劍聖・凱",
+          subtitle: "以此劍，守護世間一切美好！",
+        });
+      }
+
       setSilentBossHud({
         hp: silentBoss.hp,
         maxHp: silentBoss.maxHp,
-        skillLabel: SILENT_SKILL_LABELS[silentBoss.action],
+        skillLabel:
+          silentBoss.phase === 2
+            ? `【純白型態】${SILENT_SKILL_LABELS[silentBoss.action]}`
+            : SILENT_SKILL_LABELS[silentBoss.action],
       });
       if (silentBoss.hp <= 0) {
+        if (silentBoss.phase === 2) {
+          silentBoss.action = "pureRevert";
+          silentBoss.actionTimer = 0;
+          silentBoss.actionDur = 2.4;
+          silentBoss.didStrike = false;
+          silentBoss.comboQueue.length = 0;
+          silentBoss.bolts.length = 0;
+          silentBoss.lightningBolts.length = 0;
+          silentBoss.goldenThunders.length = 0;
+          silentBoss.pureBeams.length = 0;
+          silentBoss.y = cfg.groundY;
+          silentBoss.dashVx = 0;
+          setSilentBossHud({
+            hp: 0,
+            maxHp: silentBoss.maxHp,
+            skillLabel: SILENT_SKILL_LABELS.pureRevert,
+          });
+          return;
+        }
+        silentBoss.phase = 1; // 被擊敗後解除純白型態
         silentBoss.active = false;
         silentBoss.bolts.length = 0;
         silentBoss.whirlwinds.length = 0;
@@ -1627,6 +1843,7 @@ export function SideScrollExpeditionModal({
         }
       silentBoss = {
         active: true,
+        phase: 1,
         x: 1290,
         y: cfg.groundY,
         facing: player.x < 1290 ? -1 : 1,
@@ -1661,6 +1878,9 @@ export function SideScrollExpeditionModal({
         attackTempo: "normal",
         rainTick: 0,
         goldenThunders: [],
+        pureBeams: [],
+        pureShield: 0,
+        pureEchoRifts: [],
       };
       audioEngine.playDoorSlam();
       triggerShake(9, 0.4);
@@ -1730,7 +1950,13 @@ export function SideScrollExpeditionModal({
         (code === "KeyE" || code === "KeyF" || code === "Enter") &&
         !e.repeat
       ) {
-        if (silentBossDefeatStepRef.current !== null) {
+        if (pureAwakenDialogStepRef.current !== null) {
+          audioEngine.playWoodTap();
+          setPureAwakenDialogStep((prev) => {
+            if (prev === null) return null;
+            return prev + 1 < PURE_AWAKEN_SLIDES.length ? prev + 1 : null;
+          });
+        } else if (silentBossDefeatStepRef.current !== null) {
           audioEngine.playWoodTap();
           setSilentBossDefeatStep((prev) => {
             if (prev === null) return null;
@@ -1961,7 +2187,12 @@ export function SideScrollExpeditionModal({
       if (hitstopTimer > 0) {
         hitstopTimer = Math.max(0, hitstopTimer - rawDt);
       }
-      const dt = hitstopTimer > 0 ? rawDt * 0.18 : rawDt;
+      const dt =
+        pureAwakenDialogStepRef.current !== null
+          ? 0
+          : hitstopTimer > 0
+            ? rawDt * 0.18
+            : rawDt;
 
       // 1. Player Physics
       if (!warpingRef.current) {
@@ -2696,14 +2927,15 @@ export function SideScrollExpeditionModal({
         const isLocomotion =
           sb.action === "idle" || sb.action === "walk" || sb.action === "run";
         if (isLocomotion) {
+          const isP2 = sb.phase === 2;
           sb.facing = player.x < sb.x ? -1 : 1;
           const dist = Math.abs(player.x - sb.x);
           if (dist > 340) {
             sb.action = "run";
-            sb.x += sb.facing * 310 * dt;
+            sb.x += sb.facing * (isP2 ? 470 : 310) * dt;
           } else if (dist > 165) {
             sb.action = "walk";
-            sb.x += sb.facing * 130 * dt;
+            sb.x += sb.facing * (isP2 ? 230 : 130) * dt;
           } else {
             sb.action = "idle";
           }
@@ -2712,19 +2944,36 @@ export function SideScrollExpeditionModal({
           sb.cooldown -= dt;
           const hasQueuedCombo = sb.comboQueue.length > 0 && sb.cooldown <= 0;
           const shouldImmediateStomp =
-            !hasQueuedCombo && dist < 115 && sb.lastSkill !== "stomp";
+            !isP2 && !hasQueuedCombo && dist < 115 && sb.lastSkill !== "stomp";
+          const shouldP2CloseCounter =
+            isP2 &&
+            !hasQueuedCombo &&
+            dist < 115 &&
+            sb.lastSkill !== "pureRelease" &&
+            sb.lastSkill !== "pureParry";
+          const shouldP2FarDash =
+            isP2 &&
+            !hasQueuedCombo &&
+            !shouldP2CloseCounter &&
+            dist > 380 &&
+            sb.lastSkill !== "pureDaybreak" &&
+            sb.lastSkill !== "pureThrust" &&
+            sb.cooldown <= 0.2;
           const shouldGuaranteedWarcry =
+            !isP2 &&
             !hasQueuedCombo &&
             !shouldImmediateStomp &&
             !sb.usedWarcry &&
             (sb.hp <= sb.maxHp * 0.7 || sb.skillCount >= 2);
           const shouldGuaranteedGravity =
+            !isP2 &&
             !hasQueuedCombo &&
             !shouldImmediateStomp &&
             !shouldGuaranteedWarcry &&
             !sb.usedGravity &&
             (sb.hp <= sb.maxHp * 0.85 || sb.skillCount >= 3);
           const shouldGuaranteedSkyThunder =
+            !isP2 &&
             !hasQueuedCombo &&
             !shouldImmediateStomp &&
             !shouldGuaranteedWarcry &&
@@ -2732,6 +2981,7 @@ export function SideScrollExpeditionModal({
             !sb.usedSkyThunder &&
             (sb.hp <= sb.maxHp * 0.78 || sb.skillCount >= 4);
           const shouldFarDimension =
+            !isP2 &&
             !hasQueuedCombo &&
             !shouldImmediateStomp &&
             !shouldGuaranteedWarcry &&
@@ -2742,6 +2992,7 @@ export function SideScrollExpeditionModal({
             sb.skillCount % 2 === 1 &&
             sb.cooldown <= 0.35;
           const shouldGapCloseCleave =
+            !isP2 &&
             !hasQueuedCombo &&
             !shouldImmediateStomp &&
             !shouldGuaranteedWarcry &&
@@ -2756,6 +3007,8 @@ export function SideScrollExpeditionModal({
           if (
             hasQueuedCombo ||
             shouldImmediateStomp ||
+            shouldP2CloseCounter ||
+            shouldP2FarDash ||
             shouldGuaranteedWarcry ||
             shouldGuaranteedGravity ||
             shouldGuaranteedSkyThunder ||
@@ -2772,15 +3025,21 @@ export function SideScrollExpeditionModal({
               sb.skillCount += 1;
               const useUltimate =
                 !shouldImmediateStomp &&
+                !shouldP2CloseCounter &&
+                !shouldP2FarDash &&
                 !shouldGuaranteedWarcry &&
                 !shouldGuaranteedGravity &&
                 !shouldGuaranteedSkyThunder &&
                 !shouldFarDimension &&
                 !shouldGapCloseCleave &&
                 (sb.skillCount % 5 === 0 ||
-                  (sb.hp <= sb.maxHp * 0.5 && sb.lastSkill !== "ultimate" && sb.skillCount % 3 === 0));
+                  (isP2 && sb.lastSkill !== "pureFinale" && sb.skillCount % 3 === 0));
               if (shouldImmediateStomp) {
                 nextAct = "stomp";
+              } else if (shouldP2CloseCounter) {
+                nextAct = Math.random() < 0.5 ? "pureParry" : "pureRelease";
+              } else if (shouldP2FarDash) {
+                nextAct = Math.random() < 0.5 ? "pureThrust" : "pureDaybreak";
               } else if (shouldGuaranteedWarcry) {
                 nextAct = "warcry";
               } else if (shouldGuaranteedGravity) {
@@ -2792,7 +3051,25 @@ export function SideScrollExpeditionModal({
               } else if (shouldGapCloseCleave) {
                 nextAct = "cleave";
               } else if (useUltimate) {
-                nextAct = "ultimate";
+                nextAct = isP2 ? "pureFinale" : "ultimate";
+              } else if (isP2) {
+                const p2Pool: SilentBossAction[] = [
+                  "pureDaybreak",
+                  "pureDaybreak",
+                  "pureEcho",
+                  "pureRelease",
+                  "pureExcalibur",
+                  "pureExcalibur",
+                  "pureHeaven",
+                  "pureLow",
+                  "pureLow",
+                  "pureParry",
+                  "pureThrust",
+                ];
+                const filtered = p2Pool.filter((p) => p !== sb.lastSkill);
+                nextAct =
+                  filtered[Math.floor(Math.random() * filtered.length)] ??
+                  "pureDaybreak";
               } else {
                 const pool: SilentBossAction[] =
                   dist < 220
@@ -2840,19 +3117,38 @@ export function SideScrollExpeditionModal({
               }
 
               // Queue signature Kai combo chains
-              if (nextAct === "gravity") {
-                sb.comboQueue.push(Math.random() < 0.5 ? "cleave" : "earthSlash");
-              } else if (nextAct === "dimensionSlash") {
-                sb.comboQueue.push("sweep");
-                if (sb.hp <= sb.maxHp * 0.7) {
-                  sb.comboQueue.push("thrust");
+              if (isP2) {
+                if (nextAct === "pureDaybreak") {
+                  sb.comboQueue.push("pureEcho");
+                } else if (nextAct === "pureRelease") {
+                  sb.comboQueue.push("pureExcalibur");
+                } else if (nextAct === "pureEcho") {
+                  sb.comboQueue.push("pureHeaven");
+                } else if (nextAct === "pureExcalibur") {
+                  sb.comboQueue.push("pureThrust");
+                } else if (nextAct === "pureRise") {
+                  sb.comboQueue.push("purePlunge");
+                } else if (nextAct === "pureParry") {
+                  sb.comboQueue.push("pureLow");
+                } else if (nextAct === "pureThrust") {
+                  if (Math.random() < 0.35) {
+                    sb.comboQueue.push("pureRise", "purePlunge");
+                  } else {
+                    sb.comboQueue.push("pureLow");
+                  }
                 }
-              } else if (nextAct === "warcry") {
-                sb.comboQueue.push("crescent");
-              } else if (nextAct === "stomp" && Math.random() < 0.5) {
-                sb.comboQueue.push("frostquake");
-              } else if (nextAct === "crimsonRain") {
-                sb.comboQueue.push("skyThunder");
+              } else {
+                if (nextAct === "gravity") {
+                  sb.comboQueue.push(Math.random() < 0.5 ? "cleave" : "earthSlash");
+                } else if (nextAct === "dimensionSlash") {
+                  sb.comboQueue.push("sweep");
+                } else if (nextAct === "warcry") {
+                  sb.comboQueue.push("crescent");
+                } else if (nextAct === "stomp" && Math.random() < 0.5) {
+                  sb.comboQueue.push("frostquake");
+                } else if (nextAct === "crimsonRain") {
+                  sb.comboQueue.push("skyThunder");
+                }
               }
             }
             sb.lastSkill = nextAct;
@@ -2912,13 +3208,36 @@ export function SideScrollExpeditionModal({
                                       ? 4.0
                                       : nextAct === "skyThunder"
                                         ? 1.28
-                                        : 1.56;
+                                        : nextAct === "pureDaybreak"
+                                          ? 0.68
+                                          : nextAct === "pureEcho"
+                                            ? 0.84
+                                            : nextAct === "pureRelease"
+                                              ? 0.86
+                                              : nextAct === "pureExcalibur"
+                                                ? 0.92
+                                                : nextAct === "pureHeaven"
+                                                  ? 0.96
+                                                  : nextAct === "pureFinale"
+                                                    ? 1.42
+                                                    : nextAct === "pureLow"
+                                                      ? 0.72
+                                                      : nextAct === "pureParry"
+                                                        ? 0.78
+                                                        : nextAct === "pureRise"
+                                                          ? 0.5
+                                                          : nextAct === "purePlunge"
+                                                            ? 0.56
+                                                            : nextAct === "pureThrust"
+                                                              ? 0.96
+                                                              : 1.56;
+            const phaseSpeedMult = isP2 ? 0.78 : 1;
             sb.actionDur =
-              chosenTempo === "fast"
+              (chosenTempo === "fast"
                 ? baseDur * 0.72
                 : chosenTempo === "delayed"
                   ? baseDur * 1.62
-                  : baseDur;
+                  : baseDur) * phaseSpeedMult;
             sb.didStrike = false;
             sb.facing = player.x < sb.x ? -1 : 1;
             sb.dashVx = 0;
@@ -2928,12 +3247,13 @@ export function SideScrollExpeditionModal({
                 : chosenTempo === "delayed"
                   ? "慢刀蓄勢・"
                   : "";
+            const p2Prefix = isP2 ? "【純白】" : "";
             setSilentBossHud({
               hp: sb.hp,
               maxHp: sb.maxHp,
               skillLabel: isFollowup
-                ? `連段・${tempoPrefix}${SILENT_SKILL_LABELS[nextAct]}`
-                : `${tempoPrefix}${SILENT_SKILL_LABELS[nextAct]}`,
+                ? `${p2Prefix}連段・${tempoPrefix}${SILENT_SKILL_LABELS[nextAct]}`
+                : `${p2Prefix}${tempoPrefix}${SILENT_SKILL_LABELS[nextAct]}`,
             });
           }
         } else {
@@ -3301,23 +3621,370 @@ export function SideScrollExpeditionModal({
                 }));
               }
             }
+          } else if (sb.action === "pureAwaken") {
+            if (prog < 0.65 && Math.random() < 0.85) {
+              const cols = [
+                "#ef4444",
+                "#f97316",
+                "#fde047",
+                "#4ade80",
+                "#38bdf8",
+                "#818cf8",
+                "#c084fc",
+              ];
+              const col = cols[Math.floor(Math.random() * cols.length)]!;
+              const ang = Math.random() * Math.PI * 2;
+              const rad = (1 - prog / 0.65) * 110 + 18;
+              emitSparks(
+                sb.x + Math.cos(ang) * rad,
+                sb.y - 72 + Math.sin(ang) * rad,
+                col,
+                1,
+              );
+            }
+            if (prog >= 0.65 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorMonsterOpen();
+              spawnHitRing(sb.x, sb.y - 72, 360, "#ffffff", 0.55, true);
+              spawnHitRing(sb.x, sb.y - 72, 220, "#e2e8f0", 0.42, true);
+              emitSparks(sb.x, sb.y - 72, "#ffffff", 42);
+              if (Math.abs(player.x - sb.x) <= 320) {
+                knockbackPlayer(player.x >= sb.x ? 1 : -1, 660, 340, "七曜震退！");
+              }
+            }
+          } else if (sb.action === "pureRevert") {
+            if (Math.random() < 0.7) {
+              emitSparks(
+                sb.x + (Math.random() - 0.5) * 90,
+                sb.y - 20 - Math.random() * 110,
+                Math.random() < 0.6 ? "#ffffff" : "#bae6fd",
+                1,
+              );
+            }
+            if (prog >= 1) {
+              sb.phase = 1;
+              sb.active = false;
+              sb.bolts.length = 0;
+              silentBossDefeatedRef.current = true;
+              setSilentBossDefeated(true);
+              setSilentBossHud(null);
+              setSilentBossDefeatStep(0);
+              onUpdateTownQuestRef.current?.((prev) => ({
+                ...prev,
+                swordsmanDueled: true,
+              }));
+              audioEngine.playCompleteFanfare();
+              emitSparks(sb.x, sb.y - 80, "#bae6fd", 36);
+              emitSparks(sb.x, sb.y - 80, "#fde047", 24);
+              setBannerText(
+                "★ 決鬥勝出！你沒有揮下最後一劍——負罪之劍・凱收劍立誓守夜（獲得：冰紋斷鞘的誓約）",
+              );
+              for (let k = 0; k < 3; k += 1) {
+                orbs.push({
+                  x: sb.x + (k - 1) * 34,
+                  y: sb.y - 38,
+                  vy: -220 - k * 30,
+                  life: 14,
+                });
+              }
+              return;
+            }
+          } else if (sb.action === "pureDaybreak") {
+            if (prog >= 0.25 && prog < 0.78) {
+              sb.x = Math.max(
+                130,
+                Math.min(cfg.worldWidth - 130, sb.x + sb.facing * 920 * dt),
+              );
+              emitSparks(sb.x - sb.facing * 20, sb.y - 60, "#ffffff", 3);
+            }
+            if (prog >= 0.38 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorPush();
+              triggerShake(8, 0.24);
+              spawnHitRing(sb.x + sb.facing * 40, sb.y - 58, 160, "#ffffff", 0.32, true);
+              sb.bolts.push({
+                x: sb.x + sb.facing * 48,
+                y: sb.y - 48,
+                vx: sb.facing * 680,
+                vy: 0,
+                life: 1.9,
+                kind: "crescent",
+              });
+              if (Math.abs(player.x - sb.x) <= 135 && Math.abs(player.y - sb.y) <= 105) {
+                damagePlayer(sb.facing);
+              }
+            }
+          } else if (sb.action === "pureEcho") {
+            if (prog >= 0.35 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorPush();
+              triggerShake(9, 0.25);
+              // Leave a delayed silver phantom slash at old position before flashing behind player
+              sb.pureEchoRifts.push({
+                x: sb.x,
+                y: sb.y - 58,
+                warn: 0.45,
+                active: 0,
+              });
+              const flashDir = player.x > cfg.worldWidth * 0.5 ? -1 : 1;
+              sb.x = Math.max(
+                160,
+                Math.min(cfg.worldWidth - 160, player.x + flashDir * 175),
+              );
+              sb.facing = player.x < sb.x ? -1 : 1;
+              emitSparks(sb.x, sb.y - 54, "#ffffff", 22);
+              for (let k = -2; k <= 2; k += 1) {
+                sb.bolts.push({
+                  x: sb.x + sb.facing * 46,
+                  y: sb.y - 54 + k * 20,
+                  vx: sb.facing * (540 + Math.abs(k) * 35),
+                  vy: k * 42,
+                  life: 2.1,
+                  kind: "flying",
+                });
+              }
+              if (Math.abs(player.x - sb.x) <= 145 && Math.abs(player.y - sb.y) <= 100) {
+                damagePlayer(sb.facing);
+              }
+            }
+          } else if (sb.action === "pureRelease") {
+            if (prog >= 0.42 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorSlam();
+              triggerShake(11, 0.32);
+              spawnHitRing(sb.x, sb.y - 68, 270, "#ffffff", 0.42, true);
+              spawnHitRing(sb.x, sb.y - 68, 180, "#e2e8f0", 0.34, true);
+              emitSparks(sb.x, sb.y - 68, "#ffffff", 32);
+              // 8-way silver star burst + ground waves
+              for (const dir of [-1, 1] as const) {
+                sb.bolts.push({
+                  x: sb.x + dir * 48,
+                  y: sb.y - 44,
+                  vx: dir * 560,
+                  vy: 0,
+                  life: 2.0,
+                  kind: "crescent",
+                });
+                sb.bolts.push({
+                  x: sb.x + dir * 38,
+                  y: sb.y - 68,
+                  vx: dir * 440,
+                  vy: -190,
+                  life: 1.8,
+                  kind: "flying",
+                });
+              }
+              if (Math.abs(player.x - sb.x) <= 185 && Math.abs(player.y - sb.y) <= 120) {
+                damagePlayer(player.x >= sb.x ? 1 : -1);
+              }
+            }
+          } else if (sb.action === "pureExcalibur") {
+            if (prog >= 0.46 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorSlam();
+              triggerShake(14, 0.38);
+              const hitX = sb.x + sb.facing * 260;
+              sb.pureBeams.push({
+                x: sb.x + sb.facing * 36,
+                y: sb.y - 54,
+                dir: sb.facing,
+                len: 520,
+                life: 0.46,
+                maxLife: 0.46,
+              });
+              spawnHitRing(hitX, sb.y - 54, 195, "#ffffff", 0.38, true);
+              emitSparks(hitX, sb.y - 54, "#ffffff", 32);
+              emitSparks(hitX, sb.y - 54, "#e2e8f0", 18);
+              if (
+                ((sb.facing > 0 && player.x >= sb.x - 20 && player.x <= sb.x + 540) ||
+                  (sb.facing < 0 && player.x <= sb.x + 20 && player.x >= sb.x - 540)) &&
+                Math.abs(player.y - sb.y) <= 125
+              ) {
+                damagePlayer(sb.facing);
+              }
+            }
+          } else if (sb.action === "pureHeaven") {
+            if (prog >= 0.44 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorMonsterOpen();
+              triggerShake(12, 0.35);
+              const offsets = [0, -190, 190, -380, 380];
+              sb.lightningBolts = offsets.map((off, idx) => ({
+                x: Math.max(140, Math.min(cfg.worldWidth - 140, player.x + off)),
+                warn: 0.38 + (idx === 0 ? 0 : idx <= 2 ? 0.1 : 0.2),
+                active: 0,
+              }));
+            }
+          } else if (sb.action === "pureFinale") {
+            if (prog < 0.22) {
+              sb.y = cfg.groundY - (prog / 0.22) * 60;
+            } else if (prog < 0.72) {
+              sb.y = cfg.groundY - 60;
+            } else {
+              sb.y = cfg.groundY - (1 - (prog - 0.72) / 0.28) * 60;
+            }
+            if (prog >= 0.48 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorMonsterOpen();
+              triggerShake(15, 0.48);
+              const center = Math.max(240, Math.min(cfg.worldWidth - 240, player.x));
+              sb.lightningBolts = Array.from({ length: 7 }, (_, idx) => ({
+                x: Math.max(150, Math.min(cfg.worldWidth - 150, center - 450 + idx * 150)),
+                warn: 0.42 + idx * 0.08,
+                active: 0,
+              }));
+              emitSparks(sb.x, sb.y - 70, "#ffffff", 32);
+            }
+          } else if (sb.action === "pureLow") {
+            if (prog >= 0.2 && prog < 0.65) {
+              sb.x = Math.max(
+                130,
+                Math.min(cfg.worldWidth - 130, sb.x + sb.facing * 520 * dt),
+              );
+            }
+            if (prog >= 0.38 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorPush();
+              triggerShake(8, 0.22);
+              spawnHitRing(sb.x, sb.y - 36, 155, "#ffffff", 0.32, true);
+              for (const dir of [-1, 1] as const) {
+                sb.bolts.push({
+                  x: sb.x + dir * 42,
+                  y: sb.y - 32,
+                  vx: dir * 610,
+                  vy: 0,
+                  life: 1.8,
+                  kind: "crescent",
+                });
+              }
+              if (Math.abs(player.x - sb.x) <= 135 && player.y >= cfg.groundY - 95) {
+                damagePlayer(sb.facing);
+              }
+            }
+          } else if (sb.action === "pureParry") {
+            if (prog >= 0.68 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorSlam();
+              triggerShake(10, 0.28);
+              spawnHitRing(sb.x, sb.y - 62, 220, "#ffffff", 0.38, true);
+              emitSparks(sb.x, sb.y - 62, "#ffffff", 26);
+              sb.bolts.push({
+                x: sb.x + sb.facing * 46,
+                y: sb.y - 48,
+                vx: sb.facing * 640,
+                vy: 0,
+                life: 1.8,
+                kind: "crescent",
+              });
+              if (Math.abs(player.x - sb.x) <= 155 && Math.abs(player.y - sb.y) <= 115) {
+                damagePlayer(sb.facing);
+              }
+            }
+          } else if (sb.action === "pureRise") {
+            if (prog < 0.72) {
+              const riseP = Math.sin((prog / 0.72) * (Math.PI / 2));
+              sb.y = cfg.groundY - riseP * 195;
+              sb.x = Math.max(
+                140,
+                Math.min(cfg.worldWidth - 140, sb.x + sb.facing * 260 * dt),
+              );
+            }
+            if (prog >= 0.42 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorPush();
+              emitSparks(sb.x, sb.y - 60, "#ffffff", 20);
+              for (let k = -1; k <= 1; k += 1) {
+                sb.bolts.push({
+                  x: sb.x + sb.facing * 36,
+                  y: sb.y - 54,
+                  vx: sb.facing * 460,
+                  vy: -140 + k * 75,
+                  life: 1.8,
+                  kind: "flying",
+                });
+              }
+              if (Math.abs(player.x - sb.x) <= 125 && Math.abs(player.y - sb.y) <= 135) {
+                damagePlayer(sb.facing);
+              }
+            }
+          } else if (sb.action === "purePlunge") {
+            if (prog < 0.25) {
+              const targetY = Math.min(sb.y, cfg.groundY - 195);
+              sb.y = targetY - (prog / 0.25) * 0;
+              if (sb.y > cfg.groundY - 160) {
+                sb.y = cfg.groundY - (prog / 0.25) * 195;
+              }
+              sb.x = Math.max(
+                140,
+                Math.min(cfg.worldWidth - 140, sb.x + Math.sign(player.x - sb.x) * 320 * dt),
+              );
+            } else if (prog < 0.56) {
+              const diveP = (prog - 0.25) / 0.31;
+              sb.y = Math.min(cfg.groundY, cfg.groundY - (1 - diveP) * 195);
+            } else {
+              sb.y = cfg.groundY;
+              if (!sb.didStrike) {
+                sb.didStrike = true;
+                audioEngine.playDoorSlam();
+                triggerShake(12, 0.32);
+                spawnHitRing(sb.x, cfg.groundY - 12, 230, "#ffffff", 0.4, true);
+                emitSparks(sb.x, cfg.groundY - 24, "#ffffff", 32);
+                for (const dir of [-1, 1] as const) {
+                  sb.bolts.push({
+                    x: sb.x + dir * 48,
+                    y: cfg.groundY - 38,
+                    vx: dir * 600,
+                    vy: 0,
+                    life: 1.9,
+                    kind: "crescent",
+                  });
+                }
+                if (Math.abs(player.x - sb.x) <= 205 && player.y >= cfg.groundY - 140) {
+                  damagePlayer(player.x >= sb.x ? 1 : -1);
+                }
+              }
+            }
+          } else if (sb.action === "pureThrust") {
+            if (prog >= 0.3 && prog < 0.85) {
+              sb.x = Math.max(
+                120,
+                Math.min(cfg.worldWidth - 120, sb.x + sb.facing * 1280 * dt),
+              );
+              emitSparks(sb.x - sb.facing * 24, sb.y - 58, "#ffffff", 3);
+              if (Math.abs(player.x - sb.x) <= 95 && Math.abs(player.y - sb.y) <= 105) {
+                damagePlayer(sb.facing);
+              }
+            }
+            if (prog >= 0.85 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorSlam();
+              triggerShake(9, 0.24);
+              spawnHitRing(sb.x + sb.facing * 40, sb.y - 58, 175, "#ffffff", 0.36, true);
+              emitSparks(sb.x + sb.facing * 40, sb.y - 58, "#ffffff", 26);
+            }
           }
           if (sb.actionTimer >= sb.actionDur) {
             sb.action = "idle";
-            sb.y = cfg.groundY;
+            if (sb.comboQueue[0] !== "purePlunge") {
+              sb.y = cfg.groundY;
+            }
             sb.cooldown =
               sb.comboQueue.length > 0
-                ? 0.14
-                : sb.hp <= sb.maxHp * 0.5
-                  ? 0.75
-                  : 0.98;
+                ? sb.phase === 2
+                  ? 0.08
+                  : 0.14
+                : sb.phase === 2
+                  ? 0.26
+                  : 0.9;
             setSilentBossHud({
               hp: sb.hp,
               maxHp: sb.maxHp,
               skillLabel:
                 sb.comboQueue.length > 0
                   ? "連段蓄勢中……"
-                  : SILENT_SKILL_LABELS.idle,
+                  : sb.phase === 2
+                    ? `【純白型態】${SILENT_SKILL_LABELS.idle}`
+                    : SILENT_SKILL_LABELS.idle,
             });
           }
         }
@@ -3446,6 +4113,32 @@ export function SideScrollExpeditionModal({
           gt.active -= dt;
           if (gt.active <= 0) {
             sb.goldenThunders.splice(gi, 1);
+          }
+        }
+        for (let bi = sb.pureBeams.length - 1; bi >= 0; bi -= 1) {
+          sb.pureBeams[bi]!.life -= dt;
+          if (sb.pureBeams[bi]!.life <= 0) {
+            sb.pureBeams.splice(bi, 1);
+          }
+        }
+        for (let ri = sb.pureEchoRifts.length - 1; ri >= 0; ri -= 1) {
+          const pr = sb.pureEchoRifts[ri]!;
+          if (pr.warn > 0) {
+            pr.warn -= dt;
+            if (pr.warn <= 0) {
+              pr.active = 0.36;
+              audioEngine.playDoorSlam();
+              spawnHitRing(pr.x, pr.y, 130, "#ffffff", 0.32, true);
+              emitSparks(pr.x, pr.y, "#ffffff", 20);
+              if (Math.hypot(player.x - pr.x, player.y - 42 - pr.y) <= 95) {
+                damagePlayer(player.x >= pr.x ? 1 : -1);
+              }
+            }
+          } else {
+            pr.active -= dt;
+            if (pr.active <= 0) {
+              sb.pureEchoRifts.splice(ri, 1);
+            }
           }
         }
       }
@@ -4209,35 +4902,67 @@ export function SideScrollExpeditionModal({
           }
         }
 
-        // Purple Lightning Warning & Strikes (紫電落雷：一排橫掃過去)
+        // Lightning Warning & Strikes (Phase 1: Purple Lightning, Phase 2: Rising Silver-White Ground Light Pillars)
         for (const lb of sb.lightningBolts) {
           const lx = lb.x;
+          const isSilver = sb.phase === 2;
           if (lb.warn > 0) {
             ctx.save();
-            ctx.fillStyle = "rgba(168, 85, 247, 0.24)";
-            ctx.fillRect(lx - 42, 0, 84, cfg.groundY);
+            ctx.fillStyle = isSilver
+              ? "rgba(226, 232, 240, 0.24)"
+              : "rgba(168, 85, 247, 0.24)";
+            ctx.fillRect(lx - 44, 0, 88, cfg.groundY);
             ctx.setLineDash([8, 6]);
-            ctx.strokeStyle = "#d8b4fe";
+            ctx.strokeStyle = isSilver ? "#f8fafc" : "#d8b4fe";
             ctx.lineWidth = 2;
-            ctx.strokeRect(lx - 42, 0, 84, cfg.groundY);
+            ctx.strokeRect(lx - 44, 0, 88, cfg.groundY);
+            if (isSilver) {
+              ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+              ctx.beginPath();
+              ctx.ellipse(lx, cfg.groundY - 4, 46, 10, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
             ctx.restore();
           } else if (lb.active > 0) {
             ctx.save();
-            const grad = ctx.createLinearGradient(lx - 48, 0, lx + 48, 0);
-            grad.addColorStop(0, "rgba(168, 85, 247, 0)");
-            grad.addColorStop(0.5, "rgba(233, 213, 255, 0.95)");
-            grad.addColorStop(1, "rgba(168, 85, 247, 0)");
-            ctx.fillStyle = grad;
-            ctx.fillRect(lx - 48, 0, 96, cfg.groundY);
-            ctx.strokeStyle = "#ffffff";
-            ctx.lineWidth = 4.5;
-            ctx.beginPath();
-            ctx.moveTo(lx, 0);
-            for (let ly = 45; ly < cfg.groundY; ly += 45) {
-              ctx.lineTo(lx + (Math.random() - 0.5) * 30, ly);
+            ctx.globalCompositeOperation = "lighter";
+            if (isSilver) {
+              // Rising Pure White Light Pillar erupting upward from the ground
+              const p = Math.min(1, lb.active / 0.34);
+              const riseP = Math.min(1, (1 - p) * 3.5 + 0.25);
+              const pillarTop = cfg.groundY * (1 - riseP);
+              const grad = ctx.createLinearGradient(lx - 58, 0, lx + 58, 0);
+              grad.addColorStop(0, "rgba(226, 232, 240, 0)");
+              grad.addColorStop(0.28, "rgba(224, 242, 254, 0.72)");
+              grad.addColorStop(0.5, "rgba(255, 255, 255, 0.98)");
+              grad.addColorStop(0.72, "rgba(224, 242, 254, 0.72)");
+              grad.addColorStop(1, "rgba(226, 232, 240, 0)");
+              ctx.fillStyle = grad;
+              ctx.fillRect(lx - 58, pillarTop, 116, cfg.groundY - pillarTop);
+              ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+              ctx.fillRect(lx - 14, pillarTop, 28, cfg.groundY - pillarTop);
+              ctx.strokeStyle = "#ffffff";
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.ellipse(lx, cfg.groundY - 4, 58, 13, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            } else {
+              const grad = ctx.createLinearGradient(lx - 48, 0, lx + 48, 0);
+              grad.addColorStop(0, "rgba(168, 85, 247, 0)");
+              grad.addColorStop(0.5, "rgba(233, 213, 255, 0.95)");
+              grad.addColorStop(1, "rgba(168, 85, 247, 0)");
+              ctx.fillStyle = grad;
+              ctx.fillRect(lx - 48, 0, 96, cfg.groundY);
+              ctx.strokeStyle = "#ffffff";
+              ctx.lineWidth = 4.5;
+              ctx.beginPath();
+              ctx.moveTo(lx, 0);
+              for (let ly = 45; ly < cfg.groundY; ly += 45) {
+                ctx.lineTo(lx + (Math.random() - 0.5) * 30, ly);
+              }
+              ctx.lineTo(lx, cfg.groundY);
+              ctx.stroke();
             }
-            ctx.lineTo(lx, cfg.groundY);
-            ctx.stroke();
             ctx.restore();
           }
         }
@@ -4636,10 +5361,116 @@ export function SideScrollExpeditionModal({
           }
         }
 
+        // Pure Echo delayed phantom slash zones & Pure White Shield aura
+        for (const pr of sb.pureEchoRifts) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          if (pr.warn > 0) {
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+            ctx.setLineDash([6, 4]);
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(pr.x, pr.y, 76, 0, Math.PI * 2);
+            ctx.stroke();
+          } else if (pr.active > 0) {
+            const p = pr.active / 0.36;
+            ctx.strokeStyle = `rgba(255, 255, 255, ${p.toFixed(2)})`;
+            ctx.shadowColor = "#ffffff";
+            ctx.shadowBlur = 18;
+            ctx.lineWidth = 10 * p;
+            ctx.beginPath();
+            ctx.moveTo(pr.x - 75, pr.y - 55);
+            ctx.lineTo(pr.x + 75, pr.y + 55);
+            ctx.moveTo(pr.x + 75, pr.y - 55);
+            ctx.lineTo(pr.x - 75, pr.y + 55);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        if (sb.phase === 2 && sb.pureShield > 0) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.strokeStyle = "rgba(241, 245, 249, 0.65)";
+          ctx.shadowColor = "#ffffff";
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.ellipse(sb.x, sb.y - 72, 66, 88, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Pure Excalibur Horizontal Sacred Silver-White Sword Beams
+        for (const pb of sb.pureBeams) {
+          const p = Math.max(0, pb.life / pb.maxLife);
+          const halfH = 38 * p;
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.shadowColor = "rgba(255, 255, 255, 0.98)";
+          ctx.shadowBlur = 24;
+          const bGrad = ctx.createLinearGradient(
+            pb.x,
+            0,
+            pb.x + pb.dir * pb.len,
+            0,
+          );
+          bGrad.addColorStop(0, "rgba(255, 255, 255, 0.98)");
+          bGrad.addColorStop(0.65, "rgba(226, 232, 240, 0.85)");
+          bGrad.addColorStop(1, "rgba(226, 232, 240, 0)");
+          ctx.fillStyle = bGrad;
+          ctx.beginPath();
+          ctx.moveTo(pb.x, pb.y - halfH);
+          ctx.lineTo(pb.x + pb.dir * pb.len, pb.y);
+          ctx.lineTo(pb.x, pb.y + halfH);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = `rgba(255, 255, 255, ${(0.95 * p).toFixed(2)})`;
+          ctx.fillRect(
+            pb.dir > 0 ? pb.x : pb.x - pb.len * 0.85,
+            pb.y - halfH * 0.28,
+            pb.len * 0.85,
+            halfH * 0.56,
+          );
+          ctx.restore();
+        }
+
+        // Pure Awaken 7-Luminaries Orbiting Spheres converging into Pure White
+        if (sb.action === "pureAwaken") {
+          const awProg = sb.actionTimer / sb.actionDur;
+          if (awProg < 0.65) {
+            const conv = 1 - awProg / 0.65;
+            const orbCols = [
+              "#ef4444",
+              "#f97316",
+              "#fde047",
+              "#4ade80",
+              "#38bdf8",
+              "#818cf8",
+              "#c084fc",
+            ];
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            for (let oi = 0; oi < 7; oi += 1) {
+              const ang = (oi / 7) * Math.PI * 2 + t * 5.2;
+              const r = 18 + conv * 120;
+              const ox = sb.x + Math.cos(ang) * r;
+              const oy = sb.y - 74 + Math.sin(ang) * r * 0.62;
+              ctx.fillStyle = orbCols[oi]!;
+              ctx.shadowColor = orbCols[oi]!;
+              ctx.shadowBlur = 16;
+              ctx.beginPath();
+              ctx.arc(ox, oy, 7 + (1 - conv) * 4, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+        }
+
+        const isP2Visual = sb.phase === 2 && sb.action !== "pureRevert";
         const sheetMap: Record<SilentBossAction, HTMLImageElement> = {
-          idle: imgSwordIdle,
-          walk: imgSwordWalk,
-          run: imgSwordRun,
+          idle: isP2Visual ? imgWhiteIdle : imgSwordIdle,
+          walk: isP2Visual ? imgWhiteHover : imgSwordWalk,
+          run: isP2Visual ? imgWhiteHover : imgSwordRun,
           thrust: imgSwordThrust,
           cleave: imgSwordCleave,
           sweep: imgSwordSweep,
@@ -4653,6 +5484,19 @@ export function SideScrollExpeditionModal({
           dimensionSlash: imgSwordDimension,
           crimsonRain: imgSwordCrimsonRain,
           skyThunder: imgSwordSkyJump,
+          pureAwaken: imgWhiteAwaken,
+          pureDaybreak: imgWhiteDaybreak,
+          pureEcho: imgWhiteEcho,
+          pureRelease: imgWhiteFinale,
+          pureExcalibur: imgWhiteExcalibur,
+          pureHeaven: imgWhiteHeaven,
+          pureFinale: imgWhiteFinale,
+          pureLow: imgWhiteLow,
+          pureParry: imgWhiteParry,
+          purePlunge: imgWhitePlunge,
+          pureRise: imgWhiteRise,
+          pureThrust: imgWhiteThrust,
+          pureRevert: imgWhiteRelease,
           ultimate: imgSwordUltimate,
         };
         const activeSheet = sheetMap[sb.action];
@@ -4675,14 +5519,30 @@ export function SideScrollExpeditionModal({
                   ((t / (sb.action === "idle" ? 1.2 : sb.action === "walk" ? 0.96 : 0.56)) % 1) * fc,
                 )
               : Math.min(fc - 1, Math.floor(curvedProg * fc));
+          const isPureWhiteAction =
+            isP2Visual ||
+            sb.action === "pureAwaken" ||
+            sb.action === "pureDaybreak" ||
+            sb.action === "pureEcho" ||
+            sb.action === "pureRelease" ||
+            sb.action === "pureExcalibur" ||
+            sb.action === "pureHeaven" ||
+            sb.action === "pureFinale" ||
+            sb.action === "pureLow" ||
+            sb.action === "pureParry" ||
+            sb.action === "purePlunge" ||
+            sb.action === "pureRise" ||
+            sb.action === "pureThrust";
           const drawSize =
             sb.action === "ultimate"
               ? 215
               : sb.action === "crimsonRain" || sb.action === "skyThunder"
                 ? 245
-                : sb.action === "cleave"
-                  ? 205
-                  : 185;
+                : isPureWhiteAction
+                  ? 230
+                  : sb.action === "cleave"
+                    ? 205
+                    : 185;
           const isHolyThrust = sb.action === "thrust";
           const thrustProg = isHolyThrust ? sb.actionTimer / sb.actionDur : 0;
           const isHolyDashing = isHolyThrust && sb.didStrike && thrustProg < 0.84;
@@ -4766,6 +5626,27 @@ export function SideScrollExpeditionModal({
                 ctx.restore();
               }
             }
+            ctx.restore();
+          }
+
+          if (isPureWhiteAction && !isHolyThrust) {
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            const p2Aura = ctx.createRadialGradient(
+              sb.x,
+              sb.y - 74,
+              10,
+              sb.x,
+              sb.y - 74,
+              112,
+            );
+            p2Aura.addColorStop(0, "rgba(255, 255, 255, 0.56)");
+            p2Aura.addColorStop(0.45, "rgba(224, 242, 254, 0.34)");
+            p2Aura.addColorStop(1, "rgba(255, 255, 255, 0)");
+            ctx.fillStyle = p2Aura;
+            ctx.beginPath();
+            ctx.arc(sb.x, sb.y - 74, 112, 0, Math.PI * 2);
+            ctx.fill();
             ctx.restore();
           }
 
@@ -4916,6 +5797,21 @@ export function SideScrollExpeditionModal({
             }
             ctx.restore();
           }
+        } else if (
+          sb.phase === 2 &&
+          imgWhiteIdle.complete &&
+          imgWhiteIdle.naturalWidth > 0
+        ) {
+          const fc = Math.max(1, Math.round(imgWhiteIdle.naturalWidth / imgWhiteIdle.naturalHeight));
+          const fw = imgWhiteIdle.naturalWidth / fc;
+          const fh = imgWhiteIdle.naturalHeight;
+          const fIdx = Math.floor(((t / 1.2) % 1) * fc);
+          const drawSize = 230;
+          ctx.save();
+          ctx.translate(sb.x, sb.y + 18);
+          if (sb.facing > 0) ctx.scale(-1, 1);
+          ctx.drawImage(imgWhiteIdle, fIdx * fw, 0, fw, fh, -drawSize / 2, -drawSize, drawSize, drawSize);
+          ctx.restore();
         } else if (imgSilentBoss.complete && imgSilentBoss.naturalWidth > 0) {
           const drawH = 152;
           const drawW =
@@ -4957,6 +5853,55 @@ export function SideScrollExpeditionModal({
               ctx.drawImage(imgFxIceComet, fIdx * fw, 0, fw, fh, -46, -46, 92, 92);
               ctx.restore();
             }
+            continue;
+          }
+
+          if (sb.phase === 2) {
+            // Phase 2 Pure White / Silver-White energy blades & crescents
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            ctx.scale(dir, 1);
+            if (b.vy !== 0) {
+              ctx.rotate(Math.atan2(b.vy, Math.abs(b.vx)));
+            }
+            ctx.globalCompositeOperation = "lighter";
+            ctx.shadowColor = "rgba(226, 232, 240, 0.95)";
+            ctx.shadowBlur = 20;
+            if (b.kind === "crescent") {
+              const halo = ctx.createRadialGradient(4, 0, 4, -4, 0, 56);
+              halo.addColorStop(0, "rgba(255, 255, 255, 0.8)");
+              halo.addColorStop(0.5, "rgba(226, 232, 240, 0.45)");
+              halo.addColorStop(1, "rgba(226, 232, 240, 0)");
+              ctx.fillStyle = halo;
+              ctx.beginPath();
+              ctx.arc(0, 0, 56, 0, Math.PI * 2);
+              ctx.fill();
+
+              const arcGrad = ctx.createLinearGradient(-22, 0, 32, 0);
+              arcGrad.addColorStop(0, "rgba(203, 213, 225, 0.15)");
+              arcGrad.addColorStop(0.55, "rgba(241, 245, 249, 0.9)");
+              arcGrad.addColorStop(1, "rgba(255, 255, 255, 1)");
+              ctx.fillStyle = arcGrad;
+              ctx.beginPath();
+              ctx.moveTo(-20, -44);
+              ctx.quadraticCurveTo(36, 0, -20, 44);
+              ctx.quadraticCurveTo(10, 0, -20, -44);
+              ctx.closePath();
+              ctx.fill();
+            } else {
+              const beamGrad = ctx.createLinearGradient(-48, 0, 36, 0);
+              beamGrad.addColorStop(0, "rgba(226, 232, 240, 0)");
+              beamGrad.addColorStop(0.5, "rgba(241, 245, 249, 0.82)");
+              beamGrad.addColorStop(1, "rgba(255, 255, 255, 0.98)");
+              ctx.fillStyle = beamGrad;
+              ctx.beginPath();
+              ctx.moveTo(38, 0);
+              ctx.quadraticCurveTo(6, -13, -48, 0);
+              ctx.quadraticCurveTo(6, 13, 38, 0);
+              ctx.closePath();
+              ctx.fill();
+            }
+            ctx.restore();
             continue;
           }
 
@@ -6179,9 +7124,13 @@ export function SideScrollExpeditionModal({
             className="block size-full cursor-crosshair touch-none outline-none"
           />
 
-          {/* Town Main Quest & Side Quests Tracker HUD (forest-crossroads only) */}
+          {/* Town Main Quest & Side Quests Tracker HUD (hidden during Boss fights & story cutscenes) */}
           {route.id === "forest-crossroads" &&
             !activeNpcDialog &&
+            !silentBossHud &&
+            !bossHud &&
+            silentBossDefeatStep === null &&
+            pureAwakenDialogStep === null &&
             (() => {
               const mainQ = getTownMainQuestSummary(townQuestState);
               const sideQs = getTownSideQuestSummaries(townQuestState);
@@ -6302,6 +7251,92 @@ export function SideScrollExpeditionModal({
               onDone={() => setBossTitleReveal(null)}
             />
           )}
+
+          {/* Phase 2 Pure White Awakening Dialogue Cutscene */}
+          {pureAwakenDialogStep !== null && (() => {
+            const slide = PURE_AWAKEN_SLIDES[pureAwakenDialogStep];
+            if (!slide) return null;
+            const isLast = pureAwakenDialogStep + 1 >= PURE_AWAKEN_SLIDES.length;
+            const portraitSrc =
+              pureAwakenDialogStep === 0
+                ? SCENE_ASSETS.bossSilentSwordsman
+                : SCENE_ASSETS.bossKaiPureWhitePortrait;
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="animate-fade-in-story absolute inset-0 z-40 flex flex-col justify-end overflow-hidden bg-gradient-to-t from-black/84 via-black/32 to-transparent"
+              >
+                <div className="pointer-events-none relative flex min-h-0 flex-1 items-end px-4 sm:flex-none sm:px-10">
+                  <div className="relative flex h-full items-end justify-center sm:h-auto">
+                    <div
+                      aria-hidden="true"
+                      className={`absolute bottom-2 size-[34cqw] max-h-80 max-w-80 rounded-full blur-2xl sm:bottom-4 sm:size-[26cqw] ${
+                        pureAwakenDialogStep === 0
+                          ? "bg-[radial-gradient(circle,rgba(125,211,252,0.36)_0%,transparent_72%)]"
+                          : "bg-[radial-gradient(circle,rgba(255,255,255,0.55)_0%,rgba(224,242,254,0.22)_55%,transparent_75%)]"
+                      }`}
+                    />
+                    <img
+                      key={portraitSrc}
+                      src={portraitSrc}
+                      alt={slide.speaker}
+                      draggable={false}
+                      className="animate-fade-in-story relative z-10 h-[88%] w-auto object-contain drop-shadow-[0_14px_34px_rgba(0,0,0,0.9)] sm:-mb-[7cqw] sm:h-[34cqw] sm:max-h-[29rem]"
+                    />
+                  </div>
+                </div>
+                <CutsceneDialogueBox
+                  accent={slide.accent}
+                  compact
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative z-20"
+                >
+                  <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-end sm:gap-4">
+                    <div
+                      key={pureAwakenDialogStep}
+                      className="animate-fade-in-story min-w-0 flex-1"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`${CUTSCENE_BADGE_CLASS} border-white/60 bg-white/15 px-2.5 py-0.5 text-[11px] text-white sm:px-3 sm:text-xs`}
+                        >
+                          {slide.speaker}
+                        </span>
+                        <span className={`${CUTSCENE_STEP_CLASS} ml-auto`}>
+                          {pureAwakenDialogStep + 1} / {PURE_AWAKEN_SLIDES.length}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 font-serif-story text-sm font-semibold leading-snug text-parchment sm:text-[clamp(0.95rem,1.6cqw,1.3rem)] sm:leading-relaxed">
+                        {slide.line}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-parchment/82 sm:text-[clamp(0.8rem,1.25cqw,1.05rem)]">
+                        {slide.subline}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playWoodTap();
+                          if (!isLast) {
+                            setPureAwakenDialogStep((prev) =>
+                              prev !== null ? prev + 1 : null,
+                            );
+                          } else {
+                            setPureAwakenDialogStep(null);
+                            canvasRef.current?.focus();
+                          }
+                        }}
+                        className={CUTSCENE_NEXT_BTN_CLASS}
+                      >
+                        {isLast ? "迎戰純白劍聖 (E)" : "下一句 (E) ›"}
+                      </button>
+                    </div>
+                  </div>
+                </CutsceneDialogueBox>
+              </div>
+            );
+          })()}
 
           {/* Kai Defeat Story Cutscene (戰勝凱後的劇情演出，不傳送離開地圖) */}
           {silentBossDefeatStep !== null && (() => {
