@@ -24,7 +24,10 @@ export type BgmTrackId =
   | "tsukinokobune"
   | "tenshinoyume"
   | "shukumeienokoushin"
-  | "tsukiakarinoteien";
+  | "tsukiakarinoteien"
+  | "kaiPhase1"
+  | "kaiPhase2"
+  | "churchBell";
 
 export interface BgmTrackMeta {
   id: BgmTrackId;
@@ -194,6 +197,24 @@ export const BGM_TRACKS: Record<BgmTrackId, BgmTrackMeta> = {
     src: "./audio/bgm/tsukiakarinoteien.mp3",
     title: "月明かりの庭園（月光下的庭園）",
     gain: 0.92,
+  },
+  kaiPhase1: {
+    id: "kaiPhase1",
+    src: "./audio/bgm/高貴なる戦闘.mp3",
+    title: "高貴なる戦闘（凱・第一階段）",
+    gain: 0.9,
+  },
+  kaiPhase2: {
+    id: "kaiPhase2",
+    src: "./audio/bgm/Ariadne-LastBoss.mp3",
+    title: "Ariadne - Last Boss（凱・第二階段／純白型態）",
+    gain: 0.92,
+  },
+  churchBell: {
+    id: "churchBell",
+    src: "./audio/bgm/Church_Bell03-03(High-Long).mp3",
+    title: "聖鐘敲響（白王一閃）",
+    gain: 0.95,
   },
 };
 

@@ -449,6 +449,39 @@ export function SideScrollExpeditionModal({
   const pureAwakenDialogStepRef = useRef(pureAwakenDialogStep);
   pureAwakenDialogStepRef.current = pureAwakenDialogStep;
 
+  const [whiteKingFlashDialogStep, setWhiteKingFlashDialogStep] = useState<
+    number | null
+  >(null);
+  const whiteKingFlashDialogStepRef = useRef(whiteKingFlashDialogStep);
+  whiteKingFlashDialogStepRef.current = whiteKingFlashDialogStep;
+
+  const WHITE_KING_FLASH_SLIDES = [
+    {
+      speaker: "白王・凱",
+      accent: "gold" as const,
+      line: "「……諸君，久違了。」",
+      subline: "【聖鐘鳴響，七曜歸一・白王御前】",
+    },
+    {
+      speaker: "白王・凱",
+      accent: "gold" as const,
+      line: "「王冠雖已蒙塵，誓言卻刻於星辰之骨，未曾褪色。」",
+      subline: "【鏡水遺庭展開・諸界靜默】",
+    },
+    {
+      speaker: "白王・凱",
+      accent: "gold" as const,
+      line: "「此身為劍，此心為光——且讓這片凍結的時空，再一次見證——」",
+      subline: "【聖劍『黎明』・全靈解放】",
+    },
+    {
+      speaker: "白王・凱",
+      accent: "gold" as const,
+      line: "「何謂白王。」",
+      subline: "——白王一閃，萬象皆斷（THE WHITE KING · SEVERANCE）——",
+    },
+  ];
+
   const PURE_AWAKEN_SLIDES = [
     {
       speaker: "負罪之劍・凱",
@@ -913,6 +946,121 @@ export function SideScrollExpeditionModal({
     const imgFxGoldFirework = new Image();
     imgFxGoldFirework.src = SCENE_ASSETS.fxGoldFireworkBurstSheet;
 
+    interface GifFrameAsset {
+      img: HTMLImageElement;
+      frames: ImageBitmap[];
+      durationsMs: number[];
+      totalDurationMs: number;
+    }
+    let gifDecodeCancelled = false;
+    const gifAssetsToCleanup: GifFrameAsset[] = [];
+    const loadGifFrames = (src: string): GifFrameAsset => {
+      const img = new Image();
+      img.src = src;
+      const asset: GifFrameAsset = {
+        img,
+        frames: [],
+        durationsMs: [],
+        totalDurationMs: 0,
+      };
+      gifAssetsToCleanup.push(asset);
+      if (typeof window !== "undefined" && "ImageDecoder" in window) {
+        fetch(src)
+          .then((res) => res.arrayBuffer())
+          .then(async (buf) => {
+            if (gifDecodeCancelled) return;
+            const DecoderCtor = (
+              window as unknown as {
+                ImageDecoder: new (init: {
+                  data: ArrayBuffer;
+                  type: string;
+                }) => {
+                  tracks: {
+                    ready: Promise<void>;
+                    selectedTrack?: { frameCount: number };
+                  };
+                  decode: (opts: {
+                    frameIndex: number;
+                  }) => Promise<{
+                    image: CanvasImageSource & {
+                      duration?: number;
+                      close?: () => void;
+                    };
+                  }>;
+                  close: () => void;
+                };
+              }
+            ).ImageDecoder;
+            const decoder = new DecoderCtor({ data: buf, type: "image/gif" });
+            await decoder.tracks.ready;
+            const count = decoder.tracks.selectedTrack?.frameCount ?? 1;
+            for (let i = 0; i < count; i += 1) {
+              if (gifDecodeCancelled) break;
+              const decoded = await decoder.decode({ frameIndex: i });
+              const durMs =
+                decoded.image.duration && decoded.image.duration > 0
+                  ? decoded.image.duration / 1000
+                  : 100;
+              const bmp = await createImageBitmap(decoded.image);
+              decoded.image.close?.();
+              if (gifDecodeCancelled) {
+                bmp.close();
+                break;
+              }
+              asset.frames.push(bmp);
+              asset.durationsMs.push(durMs);
+              asset.totalDurationMs += durMs;
+            }
+            decoder.close();
+          })
+          .catch(() => {});
+      }
+      return asset;
+    };
+    const drawGifVfx = (
+      asset: GifFrameAsset,
+      x: number,
+      y: number,
+      size: number,
+      prog: number,
+      flipX = false,
+      rotateRad = 0,
+    ) => {
+      const clamped = Math.max(0, Math.min(0.999, prog));
+      const frameSource: CanvasImageSource | null =
+        asset.frames.length > 0
+          ? asset.frames[Math.min(asset.frames.length - 1, Math.floor(clamped * asset.frames.length))]!
+          : asset.img.complete && asset.img.naturalWidth > 0
+            ? asset.img
+            : null;
+      if (!frameSource) return;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.translate(x, y);
+      if (flipX) ctx.scale(-1, 1);
+      if (rotateRad !== 0) ctx.rotate(rotateRad);
+      ctx.drawImage(frameSource, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    };
+    const vfxSilverThrust = loadGifFrames(SCENE_ASSETS.fxSilverThrustGif);
+    const vfxSilverIceArc = loadGifFrames(SCENE_ASSETS.fxSilverIceArcGif);
+    const vfxSilverDiagSlash = loadGifFrames(SCENE_ASSETS.fxSilverDiagSlashGif);
+    const vfxSilverParryStar = loadGifFrames(SCENE_ASSETS.fxSilverParryStarGif);
+    const vfxSilverArcSweep = loadGifFrames(SCENE_ASSETS.fxSilverArcSweepGif);
+    const vfxSilverSkySplit = loadGifFrames(SCENE_ASSETS.fxSilverSkySplitGif);
+    const vfxKaiPoint = loadGifFrames(SCENE_ASSETS.kaiWhitePointGif);
+    const vfxSilverKnight = loadGifFrames(SCENE_ASSETS.fxSilverKnightChargeGif);
+    const imgWhiteCourtBg = new Image();
+    imgWhiteCourtBg.src = SCENE_ASSETS.whiteCourtBg;
+    const imgWhiteKingCrack = new Image();
+    imgWhiteKingCrack.src = SCENE_ASSETS.whiteKingSlashCrack;
+    const imgWhiteKingStar = new Image();
+    imgWhiteKingStar.src = SCENE_ASSETS.whiteKingSevenStar;
+    const vfxWhiteKingFeathers = loadGifFrames(SCENE_ASSETS.whiteKingFeathersGif);
+    const vfxWhiteKingCoronation = loadGifFrames(SCENE_ASSETS.whiteKingCoronationGif);
+    const vfxWhiteKingCape = loadGifFrames(SCENE_ASSETS.whiteKingCapeGif);
+    const vfxWhiteKingCharge = loadGifFrames(SCENE_ASSETS.whiteKingChargeGif);
+
     const imgMobCaterpillar = new Image();
     imgMobCaterpillar.src = SCENE_ASSETS.mobCaterpillarSheet;
     const imgMobIceMoth = new Image();
@@ -1234,6 +1382,7 @@ export function SideScrollExpeditionModal({
       if (
         warpingRef.current ||
         bossCutsceneTargetX !== null ||
+        (silentBoss?.active && silentBoss.action === "whiteKingFlash") ||
         player.knockdownTimer > 0 ||
         player.attackCooldown > 0
       ) {
@@ -1356,6 +1505,7 @@ export function SideScrollExpeditionModal({
       if (
         warpingRef.current ||
         bossCutsceneTargetX !== null ||
+        (silentBoss?.active && silentBoss.action === "whiteKingFlash") ||
         player.knockdownTimer > 0 ||
         player.dashCooldown > 0 ||
         player.dashTimer > 0
@@ -1497,6 +1647,8 @@ export function SideScrollExpeditionModal({
       | "pureRise"
       | "pureThrust"
       | "pureRevert"
+      | "summonKnight"
+      | "whiteKingFlash"
       | "ultimate";
 
     const SILENT_SKILL_LABELS: Record<SilentBossAction, string> = {
@@ -1529,6 +1681,8 @@ export function SideScrollExpeditionModal({
       pureRise: "純白・昇華聖斬",
       pureThrust: "純白・無垢聖刺",
       pureRevert: "純白退散・七曜歸寂",
+      summonKnight: "召喚・銀鎧騎士衝鋒",
+      whiteKingFlash: "白王一閃，萬象皆斷",
       ultimate: "大招・終式・古木藤刺",
     };
 
@@ -1614,6 +1768,18 @@ export function SideScrollExpeditionModal({
         warn: number;
         active: number;
       }>;
+      knights: Array<{
+        x: number;
+        y: number;
+        vx: number;
+        facing: 1 | -1;
+        warn: number;
+        life: number;
+        hitCd: number;
+      }>;
+      pureAwakenAt?: number;
+      usedWhiteKingFlash: boolean;
+      whiteKingStartX?: number;
     }
     let silentBoss: SilentBossState | null = null;
 
@@ -1653,6 +1819,7 @@ export function SideScrollExpeditionModal({
         silentBoss.action === "thrust" ||
         silentBoss.action === "pureAwaken" ||
         silentBoss.action === "pureRevert" ||
+        silentBoss.action === "whiteKingFlash" ||
         isDaybreakDashing ||
         isPureThrustDashing ||
         isPureParrying
@@ -1738,13 +1905,20 @@ export function SideScrollExpeditionModal({
         silentBoss.phase = 2;
         silentBoss.pureShield = 180;
         silentBoss.action = "pureAwaken";
+        silentBoss.pureAwakenAt = performance.now();
         silentBoss.actionTimer = 0;
         silentBoss.actionDur = 2.65;
         silentBoss.didStrike = false;
         silentBoss.comboQueue.length = 0;
+        silentBoss.comboQueue.push("summonKnight");
         silentBoss.y = cfg.groundY;
         silentBoss.dashVx = 0;
         audioEngine.playDoorMonsterOpen();
+        audioEngine.playBgm("kaiPhase2", {
+          fadeInMs: 800,
+          fadeOutMs: 650,
+          restart: true,
+        });
         setPureAwakenDialogStep(0);
         const sevenColors = [
           "#ef4444",
@@ -1778,6 +1952,53 @@ export function SideScrollExpeditionModal({
             : SILENT_SKILL_LABELS[silentBoss.action],
       });
       if (silentBoss.hp <= 0) {
+        if (silentBoss.phase === 2 && !silentBoss.usedWhiteKingFlash) {
+          silentBoss.usedWhiteKingFlash = true;
+          silentBoss.hp = 1;
+          silentBoss.action = "whiteKingFlash";
+          silentBoss.actionTimer = 0;
+          silentBoss.actionDur = 6.4;
+          silentBoss.didStrike = false;
+          silentBoss.comboQueue.length = 0;
+          silentBoss.bolts.length = 0;
+          silentBoss.lightningBolts.length = 0;
+          silentBoss.goldenThunders.length = 0;
+          silentBoss.pureBeams.length = 0;
+          silentBoss.knights.length = 0;
+          silentBoss.y = cfg.groundY;
+          silentBoss.dashVx = 0;
+          // Stage framing: Camera locked to stage; Player on visible far left, White King completely inside visible right
+          const stageCenter = Math.max(
+            LOGICAL_W * 0.5,
+            Math.min(cfg.worldWidth - LOGICAL_W * 0.5, silentBoss.x),
+          );
+          const stageLeft = Math.max(
+            0,
+            Math.min(cfg.worldWidth - LOGICAL_W, stageCenter - LOGICAL_W * 0.5),
+          );
+          cameraX = stageLeft;
+          player.x = stageLeft + 105;
+          player.y = cfg.groundY;
+          player.vx = 0;
+          player.vy = 0;
+          player.grounded = true;
+          player.facing = 1;
+          silentBoss.x = stageLeft + LOGICAL_W - 185;
+          silentBoss.whiteKingStartX = silentBoss.x;
+          silentBoss.facing = -1;
+          audioEngine.playBgm("churchBell", {
+            fadeInMs: 120,
+            fadeOutMs: 500,
+            restart: true,
+          });
+          setWhiteKingFlashDialogStep(0);
+          setSilentBossHud({
+            hp: 1,
+            maxHp: silentBoss.maxHp,
+            skillLabel: "【聖鐘敲響，王冠加冕】",
+          });
+          return;
+        }
         if (silentBoss.phase === 2) {
           silentBoss.action = "pureRevert";
           silentBoss.actionTimer = 0;
@@ -1803,6 +2024,7 @@ export function SideScrollExpeditionModal({
         silentBoss.whirlwinds.length = 0;
         silentBoss.gravityZones.length = 0;
         silentBoss.dimensionRifts.length = 0;
+        silentBoss.knights.length = 0;
         silentBossDefeatedRef.current = true;
         setSilentBossDefeated(true);
         setSilentBossHud(null);
@@ -1812,6 +2034,10 @@ export function SideScrollExpeditionModal({
           swordsmanDueled: true,
         }));
         audioEngine.playCompleteFanfare();
+        audioEngine.playBgm("fjordnosundakaze", {
+          fadeInMs: 1100,
+          fadeOutMs: 800,
+        });
         triggerShake(10, 0.45);
         emitSparks(silentBoss.x, silentBoss.y - 80, "#bae6fd", 36);
         emitSparks(silentBoss.x, silentBoss.y - 80, "#fde047", 24);
@@ -1881,8 +2107,15 @@ export function SideScrollExpeditionModal({
         pureBeams: [],
         pureShield: 0,
         pureEchoRifts: [],
+        knights: [],
+        usedWhiteKingFlash: false,
       };
       audioEngine.playDoorSlam();
+      audioEngine.playBgm("kaiPhase1", {
+        fadeInMs: 700,
+        fadeOutMs: 600,
+        restart: true,
+      });
       triggerShake(9, 0.4);
       setSilentBossHud({
         hp: 520,
@@ -1934,6 +2167,7 @@ export function SideScrollExpeditionModal({
 
       if (
         bossCutsceneTargetX === null &&
+        !(silentBoss?.active && silentBoss.action === "whiteKingFlash") &&
         player.knockdownTimer <= 0 &&
         (code === "Space" || code === "KeyW" || code === "ArrowUp") &&
         !e.repeat
@@ -1955,6 +2189,21 @@ export function SideScrollExpeditionModal({
           setPureAwakenDialogStep((prev) => {
             if (prev === null) return null;
             return prev + 1 < PURE_AWAKEN_SLIDES.length ? prev + 1 : null;
+          });
+        } else if (whiteKingFlashDialogStepRef.current !== null) {
+          audioEngine.playWoodTap();
+          setWhiteKingFlashDialogStep((prev) => {
+            if (prev === null) return null;
+            const next = prev + 1;
+            if (next < WHITE_KING_FLASH_SLIDES.length) return next;
+            setBossTitleReveal({
+              id: Date.now() + Math.random(),
+              variant: "boss",
+              eyebrow: "【聖鐘敲響，王冠加冕】",
+              title: "白王一閃，萬象皆斷",
+              subtitle: "THE WHITE KING · SEVERANCE",
+            });
+            return null;
           });
         } else if (silentBossDefeatStepRef.current !== null) {
           audioEngine.playWoodTap();
@@ -2188,7 +2437,8 @@ export function SideScrollExpeditionModal({
         hitstopTimer = Math.max(0, hitstopTimer - rawDt);
       }
       const dt =
-        pureAwakenDialogStepRef.current !== null
+        pureAwakenDialogStepRef.current !== null ||
+        whiteKingFlashDialogStepRef.current !== null
           ? 0
           : hitstopTimer > 0
             ? rawDt * 0.18
@@ -2196,7 +2446,12 @@ export function SideScrollExpeditionModal({
 
       // 1. Player Physics
       if (!warpingRef.current) {
-        const isCutsceneLocked = bossCutsceneTargetX !== null;
+        const isWhiteKingCutscene = Boolean(
+          silentBoss && silentBoss.active && silentBoss.action === "whiteKingFlash",
+        );
+        const isCutsceneLocked =
+          bossCutsceneTargetX !== null ||
+          (isWhiteKingCutscene && !silentBoss?.didStrike);
         if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
         if (player.attackCooldown > 0) {
           player.attackCooldown = Math.max(0, player.attackCooldown - dt);
@@ -2382,16 +2637,34 @@ export function SideScrollExpeditionModal({
         }
       }
 
-      // 2. Camera Follow (pans to Boss during intro cutscene)
-      const camFocusX =
-        bossCutsceneTargetX !== null
-          ? (player.x + bossCutsceneTargetX) * 0.5
-          : player.x + player.facing * 85;
-      const desiredCam = Math.max(
-        0,
-        Math.min(cfg.worldWidth - LOGICAL_W, camFocusX - LOGICAL_W / 2),
+      // 2. Camera Follow (pans to Boss during intro cutscene, locks stage during White King Flash)
+      const isWhiteKingCamLocked = Boolean(
+        silentBoss && silentBoss.active && silentBoss.action === "whiteKingFlash",
       );
-      cameraX += (desiredCam - cameraX) * Math.min(1, dt * 7);
+      if (isWhiteKingCamLocked && silentBoss) {
+        const wkCam = Math.max(
+          0,
+          Math.min(
+            cfg.worldWidth - LOGICAL_W,
+            (silentBoss.whiteKingStartX ?? silentBoss.x) - (LOGICAL_W - 185),
+          ),
+        );
+        cameraX = wkCam;
+        if (player.x < wkCam + 55) {
+          player.x = wkCam + 55;
+          player.vx = 0;
+        }
+      } else {
+        const camFocusX =
+          bossCutsceneTargetX !== null
+            ? (player.x + bossCutsceneTargetX) * 0.5
+            : player.x + player.facing * 85;
+        const desiredCam = Math.max(
+          0,
+          Math.min(cfg.worldWidth - LOGICAL_W, camFocusX - LOGICAL_W / 2),
+        );
+        cameraX += (desiredCam - cameraX) * Math.min(1, dt * 7);
+      }
 
       // 3. Bolts
       for (let i = bolts.length - 1; i >= 0; i -= 1) {
@@ -2924,6 +3197,59 @@ export function SideScrollExpeditionModal({
           }
         }
 
+        // Update Summoned Charging Knights (continuous knockback, 0 HP damage)
+        for (let ki = sb.knights.length - 1; ki >= 0; ki -= 1) {
+          const k = sb.knights[ki]!;
+          if (k.warn > 0) {
+            k.warn -= dt;
+            if (k.warn <= 0) {
+              audioEngine.playDoorSlam();
+              triggerShake(6, 0.18);
+              spawnHitRing(k.x, k.y - 62, 135, "#e2e8f0", 0.34, true);
+              emitSparks(k.x, k.y - 62, "#bae6fd", 20);
+            }
+          } else {
+            k.life -= dt;
+            k.hitCd = Math.max(0, k.hitCd - dt);
+            k.x += k.vx * dt;
+            if (Math.random() < 0.8) {
+              emitSparks(
+                k.x - k.facing * 26,
+                k.y - 10 - Math.random() * 18,
+                Math.random() < 0.5 ? "#e2e8f0" : "#bae6fd",
+                1,
+              );
+            }
+            if (
+              k.hitCd <= 0 &&
+              !warpingRef.current &&
+              player.dashTimer <= 0 &&
+              Math.abs(player.x - k.x) <= 115 &&
+              Math.abs(player.y - k.y) <= 175
+            ) {
+              k.hitCd = 0.22;
+              player.vx = k.facing * 760;
+              player.vy = -460;
+              player.grounded = false;
+              audioEngine.playDoorPush();
+              triggerShake(9, 0.22);
+              spawnHitRing(player.x, player.y - 45, 130, "#bae6fd", 0.3, true);
+              emitSparks(player.x, player.y - 45, "#e2e8f0", 18);
+              popups.push({
+                x: player.x,
+                y: player.y - 96,
+                vy: -65,
+                text: "騎士衝鋒撞飛！",
+                color: "#bae6fd",
+                life: 0.8,
+              });
+            }
+            if (k.life <= 0 || k.x < 60 || k.x > cfg.worldWidth - 60) {
+              sb.knights.splice(ki, 1);
+            }
+          }
+        }
+
         const isLocomotion =
           sb.action === "idle" || sb.action === "walk" || sb.action === "run";
         if (isLocomotion) {
@@ -3065,6 +3391,7 @@ export function SideScrollExpeditionModal({
                   "pureLow",
                   "pureParry",
                   "pureThrust",
+                  "summonKnight",
                 ];
                 const filtered = p2Pool.filter((p) => p !== sb.lastSkill);
                 nextAct =
@@ -3091,6 +3418,7 @@ export function SideScrollExpeditionModal({
                         "skyThunder",
                         "skyThunder",
                         "skyThunder",
+                        "summonKnight",
                       ]
                     : [
                         "thrust",
@@ -3110,6 +3438,7 @@ export function SideScrollExpeditionModal({
                         "skyThunder",
                         "skyThunder",
                         "skyThunder",
+                        "summonKnight",
                       ];
                 const filtered = pool.filter((p) => p !== sb.lastSkill);
                 nextAct =
@@ -3230,7 +3559,9 @@ export function SideScrollExpeditionModal({
                                                             ? 0.56
                                                             : nextAct === "pureThrust"
                                                               ? 0.96
-                                                              : 1.56;
+                                                              : nextAct === "summonKnight"
+                                                                ? 0.95
+                                                                : 1.56;
             const phaseSpeedMult = isP2 ? 0.78 : 1;
             sb.actionDur =
               (chosenTempo === "fast"
@@ -3962,9 +4293,103 @@ export function SideScrollExpeditionModal({
               spawnHitRing(sb.x + sb.facing * 40, sb.y - 58, 175, "#ffffff", 0.36, true);
               emitSparks(sb.x + sb.facing * 40, sb.y - 58, "#ffffff", 26);
             }
+          } else if (sb.action === "summonKnight") {
+            if (!sb.didStrike && Math.random() < 0.65) {
+              emitSparks(
+                sb.x,
+                sb.y - 78 + (Math.random() - 0.5) * 32,
+                "#bae6fd",
+                1,
+              );
+            }
+            if (prog >= 0.38 && !sb.didStrike) {
+              sb.didStrike = true;
+              audioEngine.playDoorMonsterOpen();
+              triggerShake(9, 0.26);
+              const dir: 1 | -1 = sb.facing;
+              const spawnX = Math.max(
+                110,
+                Math.min(cfg.worldWidth - 110, sb.x + dir * 135),
+              );
+              sb.knights.push({
+                x: spawnX,
+                y: cfg.groundY,
+                vx: dir * 320,
+                facing: dir,
+                warn: 0.32,
+                life: 3.6,
+                hitCd: 0,
+              });
+              spawnHitRing(spawnX, cfg.groundY - 110, 195, "#e2e8f0", 0.38, true);
+              emitSparks(spawnX, cfg.groundY - 110, "#bae6fd", 28);
+            }
+          } else if (sb.action === "whiteKingFlash") {
+            const startX = sb.whiteKingStartX ?? sb.x;
+            const stageLeft = Math.max(0, startX - (LOGICAL_W - 185));
+            const endX = stageLeft + 260;
+            if (prog >= 0.48 && prog < 0.56) {
+              const dashP = Math.min(1, (prog - 0.48) / 0.08);
+              const easedDash = 1 - Math.pow(1 - dashP, 3);
+              sb.x = startX + (endX - startX) * easedDash;
+            } else if (prog >= 0.56) {
+              sb.x = endX;
+            }
+            if (prog >= 0.48 && !sb.didStrike) {
+              sb.didStrike = true;
+              sb.facing = -1;
+              audioEngine.playDoorSlam();
+              audioEngine.playStumble();
+              audioEngine.playHintPing();
+              triggerShake(16, 0.42);
+              hitstopTimer = 0.28;
+              const midStrikeX = (startX + player.x) * 0.5;
+              spawnHitRing(player.x, player.y - 45, 340, "#fde047", 0.78, true);
+              spawnHitRing(player.x, player.y - 45, 240, "#ffffff", 0.62, true);
+              spawnHitRing(midStrikeX, player.y - 58, 420, "#fef08a", 0.85, true);
+              emitSparks(player.x, player.y - 45, "#fde047", 56);
+              emitSparks(player.x, player.y - 45, "#ffffff", 44);
+              emitSparks(midStrikeX, player.y - 60, "#f59e0b", 36);
+              // Guaranteed unavoidable right-to-left severance
+              player.vx = -680;
+              player.vy = -410;
+              player.grounded = false;
+              player.invuln = Math.max(player.invuln, 1.4);
+              if (hpRef.current > 1) {
+                hpRef.current = Math.max(1, hpRef.current - 1);
+                setHp(hpRef.current);
+              }
+              popups.push({
+                x: player.x,
+                y: player.y - 102,
+                vy: -72,
+                text: "✦ 白王一閃・萬象皆斷！",
+                color: "#fde047",
+                life: 1.8,
+              });
+            }
           }
           if (sb.actionTimer >= sb.actionDur) {
-            sb.action = "idle";
+            if (sb.action === "whiteKingFlash") {
+              sb.hp = 0;
+              sb.action = "pureRevert";
+              sb.actionTimer = 0;
+              sb.actionDur = 2.4;
+              sb.didStrike = false;
+              sb.comboQueue.length = 0;
+              sb.bolts.length = 0;
+              sb.lightningBolts.length = 0;
+              sb.goldenThunders.length = 0;
+              sb.pureBeams.length = 0;
+              sb.knights.length = 0;
+              sb.y = cfg.groundY;
+              sb.dashVx = 0;
+              setSilentBossHud({
+                hp: 0,
+                maxHp: sb.maxHp,
+                skillLabel: SILENT_SKILL_LABELS.pureRevert,
+              });
+            } else {
+              sb.action = "idle";
             if (sb.comboQueue[0] !== "purePlunge") {
               sb.y = cfg.groundY;
             }
@@ -3986,6 +4411,7 @@ export function SideScrollExpeditionModal({
                     ? `【純白型態】${SILENT_SKILL_LABELS.idle}`
                     : SILENT_SKILL_LABELS.idle,
             });
+            }
           }
         }
 
@@ -4946,6 +5372,14 @@ export function SideScrollExpeditionModal({
               ctx.beginPath();
               ctx.ellipse(lx, cfg.groundY - 4, 58, 13, 0, 0, Math.PI * 2);
               ctx.stroke();
+              drawGifVfx(
+                vfxSilverSkySplit,
+                lx,
+                cfg.groundY - 125,
+                270,
+                1 - p,
+                false,
+              );
             } else {
               const grad = ctx.createLinearGradient(lx - 48, 0, lx + 48, 0);
               grad.addColorStop(0, "rgba(168, 85, 247, 0)");
@@ -5377,13 +5811,14 @@ export function SideScrollExpeditionModal({
             ctx.strokeStyle = `rgba(255, 255, 255, ${p.toFixed(2)})`;
             ctx.shadowColor = "#ffffff";
             ctx.shadowBlur = 18;
-            ctx.lineWidth = 10 * p;
+            ctx.lineWidth = 8 * p;
             ctx.beginPath();
-            ctx.moveTo(pr.x - 75, pr.y - 55);
-            ctx.lineTo(pr.x + 75, pr.y + 55);
-            ctx.moveTo(pr.x + 75, pr.y - 55);
-            ctx.lineTo(pr.x - 75, pr.y + 55);
+            ctx.moveTo(pr.x - 68, pr.y - 48);
+            ctx.lineTo(pr.x + 68, pr.y + 48);
+            ctx.moveTo(pr.x + 68, pr.y - 48);
+            ctx.lineTo(pr.x - 68, pr.y + 48);
             ctx.stroke();
+            drawGifVfx(vfxSilverDiagSlash, pr.x, pr.y, 240, 1 - p, pr.x < sb.x);
           }
           ctx.restore();
         }
@@ -5434,9 +5869,534 @@ export function SideScrollExpeditionModal({
           ctx.restore();
         }
 
-        // Pure Awaken 7-Luminaries Orbiting Spheres converging into Pure White
+        // Summoned Charging Knights Rendering (Telegraph + Silver-Armored Lance Charge)
+        for (const k of sb.knights) {
+          if (k.warn > 0) {
+            ctx.save();
+            const laneEnd = Math.max(80, Math.min(cfg.worldWidth - 80, k.x + k.facing * 520));
+            const laneGrad = ctx.createLinearGradient(k.x, 0, laneEnd, 0);
+            laneGrad.addColorStop(0, "rgba(186, 230, 253, 0.38)");
+            laneGrad.addColorStop(1, "rgba(186, 230, 253, 0)");
+            ctx.fillStyle = laneGrad;
+            ctx.fillRect(
+              k.facing > 0 ? k.x : laneEnd,
+              k.y - 16,
+              Math.abs(laneEnd - k.x),
+              16,
+            );
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.setLineDash([10, 6]);
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(k.x, k.y - 64, 44 + Math.sin(t * 18) * 5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            let knightFrame: CanvasImageSource | null = null;
+            if (vfxSilverKnight.frames.length > 0) {
+              const totalMs = Math.max(1, vfxSilverKnight.totalDurationMs || vfxSilverKnight.frames.length * 100);
+              let remMs = (t * 1000) % totalMs;
+              let idx = 0;
+              for (let fi = 0; fi < vfxSilverKnight.frames.length; fi += 1) {
+                const d = vfxSilverKnight.durationsMs[fi] ?? 100;
+                if (remMs < d || fi === vfxSilverKnight.frames.length - 1) {
+                  idx = fi;
+                  break;
+                }
+                remMs -= d;
+              }
+              knightFrame = vfxSilverKnight.frames[idx]!;
+            } else if (vfxSilverKnight.img.complete && vfxSilverKnight.img.naturalWidth > 0) {
+              knightFrame = vfxSilverKnight.img;
+            }
+            if (knightFrame) {
+              const kSize = 380;
+              ctx.save();
+              ctx.fillStyle = "rgba(8, 12, 20, 0.48)";
+              ctx.beginPath();
+              ctx.ellipse(k.x, cfg.groundY + 2, 95, 16, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.translate(k.x, cfg.groundY + 54);
+              if (k.facing > 0) ctx.scale(-1, 1);
+              ctx.shadowColor = "rgba(186, 230, 253, 0.85)";
+              ctx.shadowBlur = 22;
+              ctx.drawImage(knightFrame, -kSize / 2, -kSize, kSize, kSize);
+              ctx.restore();
+            }
+          }
+        }
+
+        // Phase 2 Silver-White Skill GIF VFX Overlay
+        if (sb.phase === 2) {
+          const p2Prog = sb.actionTimer / sb.actionDur;
+          const flipX = sb.facing > 0;
+          if (sb.action === "pureThrust" && p2Prog >= 0.28 && p2Prog < 0.92) {
+            drawGifVfx(
+              vfxSilverThrust,
+              sb.x + sb.facing * 68,
+              sb.y - 68,
+              280,
+              (p2Prog - 0.28) / 0.64,
+              flipX,
+            );
+          } else if (sb.action === "pureDaybreak" && p2Prog >= 0.25 && p2Prog < 0.85) {
+            drawGifVfx(
+              vfxSilverThrust,
+              sb.x + sb.facing * 72,
+              sb.y - 68,
+              300,
+              (p2Prog - 0.25) / 0.6,
+              flipX,
+            );
+          } else if (sb.action === "pureRise" && p2Prog >= 0.35) {
+            drawGifVfx(
+              vfxSilverIceArc,
+              sb.x + sb.facing * 44,
+              sb.y - 72,
+              270,
+              (p2Prog - 0.35) / 0.65,
+              flipX,
+            );
+          } else if (sb.action === "purePlunge") {
+            if (p2Prog >= 0.25 && p2Prog < 0.56) {
+              drawGifVfx(
+                vfxSilverDiagSlash,
+                sb.x + sb.facing * 20,
+                sb.y - 54,
+                240,
+                (p2Prog - 0.25) / 0.31,
+                flipX,
+              );
+            } else if (p2Prog >= 0.56) {
+              drawGifVfx(
+                vfxSilverSkySplit,
+                sb.x,
+                cfg.groundY - 115,
+                290,
+                (p2Prog - 0.56) / 0.44,
+                false,
+              );
+            }
+          } else if (sb.action === "pureParry" && p2Prog < 0.92) {
+            drawGifVfx(
+              vfxSilverParryStar,
+              sb.x + sb.facing * 28,
+              sb.y - 68,
+              230,
+              p2Prog / 0.92,
+              flipX,
+            );
+          } else if (sb.action === "pureLow" && p2Prog >= 0.28 && p2Prog < 0.92) {
+            drawGifVfx(
+              vfxSilverArcSweep,
+              sb.x + sb.facing * 32,
+              sb.y - 48,
+              280,
+              (p2Prog - 0.28) / 0.64,
+              flipX,
+            );
+          } else if (sb.action === "pureExcalibur" && p2Prog >= 0.42) {
+            drawGifVfx(
+              vfxSilverSkySplit,
+              sb.x + sb.facing * 86,
+              sb.y - 76,
+              290,
+              (p2Prog - 0.42) / 0.58,
+              flipX,
+            );
+          }
+        }
+
+        // White King Flash: Dialogue on original shrine -> Space-Warp Domain Replacement -> Slash + Golden Crack
+        if (sb.action === "whiteKingFlash") {
+          const wkProg = sb.actionTimer / sb.actionDur;
+          const isDialog = whiteKingFlashDialogStepRef.current !== null;
+          const midY = LOGICAL_H * 0.5;
+
+          if (isDialog) {
+            ctx.save();
+            ctx.fillStyle = "rgba(8, 10, 18, 0.45)";
+            ctx.fillRect(cameraX - 40, -40, LOGICAL_W + 80, LOGICAL_H + 80);
+            ctx.restore();
+          }
+
+          // 1. Space-Warp Domain Replacement (triggers the instant the skill starts after dialogue)
+          if (
+            !isDialog &&
+            imgWhiteCourtBg.complete &&
+            imgWhiteCourtBg.naturalWidth > 0
+          ) {
+            const fadeOutAlpha =
+              wkProg < 0.78 ? 1 : Math.max(0, 1 - (wkProg - 0.78) / 0.22);
+            if (wkProg < 0.24) {
+              const warpP = wkProg / 0.24;
+              const warpAmp = (1 - warpP) * 85;
+              const slices = 16;
+              const sliceH = LOGICAL_H / slices;
+              const srcSliceH = imgWhiteCourtBg.naturalHeight / slices;
+              ctx.save();
+              ctx.globalAlpha = Math.min(1, warpP * 1.35);
+              for (let si = 0; si < slices; si += 1) {
+                const shiftX =
+                  Math.sin(si * 0.9 + wkProg * 42) * warpAmp;
+                const scaleY = 1 + Math.cos(si * 0.7 + wkProg * 30) * (1 - warpP) * 0.18;
+                ctx.drawImage(
+                  imgWhiteCourtBg,
+                  0,
+                  si * srcSliceH,
+                  imgWhiteCourtBg.naturalWidth,
+                  srcSliceH,
+                  cameraX + shiftX,
+                  si * sliceH - (sliceH * (scaleY - 1)) / 2,
+                  LOGICAL_W,
+                  sliceH * scaleY + 1,
+                );
+              }
+              // Spatial distortion ripple rings
+              ctx.globalCompositeOperation = "lighter";
+              ctx.strokeStyle = `rgba(253, 224, 71, ${(0.75 * (1 - warpP)).toFixed(2)})`;
+              ctx.lineWidth = 4;
+              ctx.beginPath();
+              ctx.ellipse(
+                cameraX + LOGICAL_W * 0.5,
+                midY,
+                120 + warpP * 560,
+                70 + warpP * 340,
+                0,
+                0,
+                Math.PI * 2,
+              );
+              ctx.stroke();
+              ctx.restore();
+            } else if (fadeOutAlpha > 0.01) {
+              ctx.save();
+              ctx.globalAlpha = fadeOutAlpha;
+              ctx.drawImage(imgWhiteCourtBg, cameraX, 0, LOGICAL_W, LOGICAL_H);
+              ctx.restore();
+            }
+          }
+
+          // 2. Spinning Golden 7-Pointed Star Seal behind Kai
+          if (imgWhiteKingStar.complete && imgWhiteKingStar.naturalWidth > 0) {
+            const starAlpha = isDialog
+              ? 0.8
+              : wkProg < 0.78
+                ? 0.9
+                : Math.max(0, 0.9 * (1 - (wkProg - 0.78) / 0.22));
+            const starSize = 310 + Math.sin(t * 5) * 10;
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            ctx.globalAlpha = starAlpha;
+            ctx.translate(sb.x, sb.y - 96);
+            ctx.rotate(t * 0.75);
+            ctx.drawImage(
+              imgWhiteKingStar,
+              -starSize / 2,
+              -starSize / 2,
+              starSize,
+              starSize,
+            );
+            ctx.restore();
+          }
+
+          // 3. Drifting Ivory Feathers & Golden Dust
+          if (!isDialog && wkProg < 0.88) {
+            drawGifVfx(
+              vfxWhiteKingFeathers,
+              cameraX + LOGICAL_W * 0.5,
+              LOGICAL_H * 0.45,
+              LOGICAL_W * 0.75,
+              (t * 0.75) % 1,
+              false,
+            );
+          }
+
+          // 3.5. Time-Dilation Vignette, Converging Mana Ribbons & Blade-Tip Singularity (0.28 -> 0.48)
+          if (!isDialog && wkProg >= 0.28 && wkProg < 0.48) {
+            const chargeP = (wkProg - 0.28) / 0.2;
+            const bladeTipX = sb.x - 56;
+            const bladeTipY = sb.y - 68;
+            ctx.save();
+            // Radial time-dilation darkening vignette
+            const vig = ctx.createRadialGradient(
+              bladeTipX,
+              bladeTipY,
+              60,
+              bladeTipX,
+              bladeTipY,
+              LOGICAL_W * 0.78,
+            );
+            vig.addColorStop(0, "rgba(255, 255, 255, 0)");
+            vig.addColorStop(0.45, `rgba(12, 10, 24, ${(0.22 + chargeP * 0.32).toFixed(2)})`);
+            vig.addColorStop(1, `rgba(4, 5, 14, ${(0.55 + chargeP * 0.32).toFixed(2)})`);
+            ctx.fillStyle = vig;
+            ctx.fillRect(cameraX - 40, -40, LOGICAL_W + 80, LOGICAL_H + 80);
+
+            ctx.globalCompositeOperation = "lighter";
+            // Blinding golden sightline across the battlefield
+            ctx.strokeStyle = `rgba(253, 224, 71, ${(0.35 + chargeP * 0.65).toFixed(2)})`;
+            ctx.lineWidth = 1.5 + chargeP * 3.2;
+            ctx.shadowColor = "#fde047";
+            ctx.shadowBlur = 14;
+            ctx.beginPath();
+            ctx.moveTo(bladeTipX, bladeTipY);
+            ctx.lineTo(cameraX - 60, bladeTipY);
+            ctx.stroke();
+
+            // Rotating runic seal at blade tip
+            ctx.save();
+            ctx.translate(bladeTipX, bladeTipY);
+            ctx.rotate(-t * 4.5);
+            const ringR = 54 - chargeP * 32;
+            ctx.strokeStyle = `rgba(254, 240, 138, ${(0.45 + chargeP * 0.5).toFixed(2)})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+            ctx.stroke();
+            for (let si = 0; si < 4; si += 1) {
+              const a = (si / 4) * Math.PI * 2;
+              ctx.beginPath();
+              ctx.moveTo(Math.cos(a) * ringR, Math.sin(a) * ringR);
+              ctx.lineTo(Math.cos(a + Math.PI * 0.5) * ringR, Math.sin(a + Math.PI * 0.5) * ringR);
+              ctx.stroke();
+            }
+            ctx.restore();
+
+            // Converging mana rays pulling into the blade tip
+            for (let ri = 0; ri < 12; ri += 1) {
+              const ang = (ri / 12) * Math.PI * 2 + t * 3.2;
+              const rOut = (1 - chargeP) * 190 + 18;
+              ctx.strokeStyle = ri % 2 === 0 ? "rgba(253, 224, 71, 0.9)" : "rgba(255, 255, 255, 0.85)";
+              ctx.lineWidth = 1.6 + chargeP * 1.4;
+              ctx.beginPath();
+              ctx.moveTo(bladeTipX + Math.cos(ang) * rOut, bladeTipY + Math.sin(ang) * rOut);
+              ctx.lineTo(bladeTipX + Math.cos(ang) * 8, bladeTipY + Math.sin(ang) * 8);
+              ctx.stroke();
+            }
+
+            // Blinding 4-point star glint right before release
+            const starR = 14 + Math.pow(chargeP, 2) * 58;
+            ctx.fillStyle = "rgba(255, 255, 255, 0.96)";
+            ctx.shadowColor = "#fde047";
+            ctx.shadowBlur = 24;
+            ctx.beginPath();
+            ctx.moveTo(bladeTipX, bladeTipY - starR);
+            ctx.lineTo(bladeTipX + starR * 0.14, bladeTipY - starR * 0.14);
+            ctx.lineTo(bladeTipX + starR * 1.5, bladeTipY);
+            ctx.lineTo(bladeTipX + starR * 0.14, bladeTipY + starR * 0.14);
+            ctx.lineTo(bladeTipX, bladeTipY + starR);
+            ctx.lineTo(bladeTipX - starR * 0.14, bladeTipY + starR * 0.14);
+            ctx.lineTo(bladeTipX - starR * 1.5, bladeTipY);
+            ctx.lineTo(bladeTipX - starR * 0.14, bladeTipY - starR * 0.14);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // 4 & 5. Impact Frame + Afterimages + Golden Crack + Calligraphy Cut-in (0.48 -> 0.90)
+          if (!isDialog && wkProg >= 0.48 && wkProg < 0.9) {
+            // Anime-style high-contrast Impact Frame & radial speed lines (0.48 -> 0.525)
+            if (wkProg >= 0.48 && wkProg < 0.525) {
+              const impP = (wkProg - 0.48) / 0.045;
+              const isMonoInvert = impP < 0.45;
+              ctx.save();
+              ctx.fillStyle = isMonoInvert
+                ? `rgba(255, 255, 255, ${(0.88 * (1 - impP * 0.4)).toFixed(2)})`
+                : `rgba(254, 240, 138, ${(0.62 * (1 - impP)).toFixed(2)})`;
+              ctx.fillRect(cameraX - 40, -40, LOGICAL_W + 80, LOGICAL_H + 80);
+              // Radial speed lines centered on impact
+              const cxImp = player.x + 60;
+              const cyImp = midY;
+              ctx.strokeStyle = isMonoInvert ? "rgba(15, 23, 42, 0.85)" : "rgba(253, 224, 71, 0.9)";
+              ctx.lineWidth = 3;
+              for (let li = 0; li < 24; li += 1) {
+                const a = (li / 24) * Math.PI * 2;
+                ctx.beginPath();
+                ctx.moveTo(cxImp + Math.cos(a) * 90, cyImp + Math.sin(a) * 90);
+                ctx.lineTo(cxImp + Math.cos(a) * 760, cyImp + Math.sin(a) * 760);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
+
+            // 5 Golden-White Afterimages along the supersonic dash trajectory (0.48 -> 0.60)
+            if (wkProg < 0.6) {
+              const ghostAlpha = wkProg < 0.54 ? 0.52 : Math.max(0, 0.52 * (1 - (wkProg - 0.54) / 0.06));
+              const startX = sb.whiteKingStartX ?? sb.x;
+              const stageLeft = Math.max(0, startX - (LOGICAL_W - 185));
+              const endX = stageLeft + 260;
+              const chargeFrames = vfxWhiteKingCharge.frames;
+              const ghostFrame: CanvasImageSource | null =
+                chargeFrames.length > 0
+                  ? chargeFrames[
+                      Math.min(
+                        chargeFrames.length - 1,
+                        Math.floor(Math.min(0.999, (wkProg - 0.28) / 0.32) * chargeFrames.length),
+                      )
+                    ]!
+                  : vfxWhiteKingCharge.img.complete && vfxWhiteKingCharge.img.naturalWidth > 0
+                    ? vfxWhiteKingCharge.img
+                    : null;
+              if (ghostFrame && ghostAlpha > 0.02) {
+                ctx.save();
+                ctx.globalCompositeOperation = "lighter";
+                ctx.filter = "brightness(2) sepia(1) saturate(4)";
+                for (let gi = 0; gi < 5; gi += 1) {
+                  const gx = startX + (endX - startX) * (gi / 5);
+                  ctx.globalAlpha = ghostAlpha * (0.22 + (gi / 5) * 0.5);
+                  ctx.drawImage(ghostFrame, gx - 125, sb.y + 18 - 250, 250, 250);
+                }
+                ctx.restore();
+              }
+            }
+
+            if (
+              imgWhiteKingCrack.complete &&
+              imgWhiteKingCrack.naturalWidth > 0
+            ) {
+              const crackAlpha =
+                wkProg < 0.48
+                  ? (wkProg - 0.45) / 0.03
+                  : wkProg < 0.74
+                    ? 0.98
+                    : Math.max(0, 0.98 * (1 - (wkProg - 0.74) / 0.14));
+              const crackW = LOGICAL_W * 1.12;
+              const crackH =
+                crackW *
+                (imgWhiteKingCrack.naturalHeight /
+                  Math.max(1, imgWhiteKingCrack.naturalWidth));
+              ctx.save();
+              ctx.globalAlpha = crackAlpha;
+              ctx.shadowColor = "rgba(245, 158, 11, 0.95)";
+              ctx.shadowBlur = 22;
+              ctx.drawImage(
+                imgWhiteKingCrack,
+                cameraX + LOGICAL_W / 2 - crackW / 2,
+                midY - crackH / 2,
+                crackW,
+                crackH,
+              );
+              ctx.restore();
+            }
+
+            // Golden cross-flare & expanding sacred rings on impact
+            if (wkProg >= 0.45 && wkProg < 0.78) {
+              const ringP = (wkProg - 0.45) / 0.33;
+              ctx.save();
+              ctx.globalCompositeOperation = "lighter";
+              ctx.globalAlpha = Math.max(0, 0.9 * (1 - ringP));
+              ctx.strokeStyle = "#fde047";
+              ctx.lineWidth = 4 * (1 - ringP * 0.6);
+              ctx.beginPath();
+              ctx.arc(player.x, player.y - 48, 42 + ringP * 290, 0, Math.PI * 2);
+              ctx.stroke();
+
+              // Chuunibyou Calligraphy Cut-in in the sky
+              const textAlpha =
+                wkProg < 0.5
+                  ? (wkProg - 0.45) / 0.05
+                  : wkProg < 0.7
+                    ? 0.95
+                    : Math.max(0, 0.95 * (1 - (wkProg - 0.7) / 0.08));
+              ctx.globalAlpha = textAlpha;
+              ctx.textAlign = "center";
+              ctx.shadowColor = "rgba(245, 158, 11, 0.95)";
+              ctx.shadowBlur = 20;
+              ctx.fillStyle = "#fef9c3";
+              ctx.font = "900 42px serif";
+              ctx.fillText("白 王 一 閃", cameraX + LOGICAL_W * 0.5, midY - 118);
+              ctx.fillStyle = "#fde047";
+              ctx.font = "700 18px serif";
+              ctx.fillText("—— 萬 象 皆 斷 · SEVERANCE ——", cameraX + LOGICAL_W * 0.5, midY - 86);
+              ctx.restore();
+            }
+          }
+
+          // Cinematic Letterbox Bars during White King Flash execution
+          if (!isDialog) {
+            const barFade =
+              wkProg < 0.08
+                ? wkProg / 0.08
+                : wkProg > 0.88
+                  ? Math.max(0, 1 - (wkProg - 0.88) / 0.12)
+                  : 1;
+            const barH = 34 * barFade;
+            if (barH > 0.5) {
+              ctx.save();
+              ctx.fillStyle = "rgba(4, 6, 14, 0.92)";
+              ctx.fillRect(cameraX - 40, -10, LOGICAL_W + 80, barH + 10);
+              ctx.fillRect(cameraX - 40, LOGICAL_H - barH, LOGICAL_W + 80, barH + 20);
+              ctx.strokeStyle = "rgba(253, 224, 71, 0.55)";
+              ctx.lineWidth = 1.5;
+              ctx.beginPath();
+              ctx.moveTo(cameraX - 40, barH);
+              ctx.lineTo(cameraX + LOGICAL_W + 40, barH);
+              ctx.moveTo(cameraX - 40, LOGICAL_H - barH);
+              ctx.lineTo(cameraX + LOGICAL_W + 40, LOGICAL_H - barH);
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+        }
+
+        // Pure Awaken: Black-Hole Void Swallowing Background -> White King Radiance -> Recovery
         if (sb.action === "pureAwaken") {
           const awProg = sb.actionTimer / sb.actionDur;
+          const isAwakenDialogOpen = pureAwakenDialogStepRef.current !== null;
+          const implElapsed = sb.pureAwakenAt
+            ? Math.max(0, (performance.now() - sb.pureAwakenAt) / 1000)
+            : 1;
+          const voidAlpha = isAwakenDialogOpen
+            ? Math.min(1, implElapsed / 0.22)
+            : awProg < 0.78
+              ? 1
+              : Math.max(0, 1 - (awProg - 0.78) / 0.22);
+          if (voidAlpha > 0.01) {
+            const cx = sb.x;
+            const cy = sb.y - 74;
+            ctx.save();
+            // Swallow entire background into pitch-black void behind the White King
+            ctx.fillStyle = `rgba(2, 4, 10, ${voidAlpha.toFixed(3)})`;
+            ctx.fillRect(-200, -400, cfg.worldWidth + 400, cfg.groundY + 800);
+
+            // Real-time black-hole implosion ring & suction streaks (animates smoothly even during dialogue)
+            if (implElapsed < 0.48) {
+              const implP = implElapsed / 0.48;
+              const implR = 640 * (1 - implP) + 24;
+              ctx.globalCompositeOperation = "lighter";
+              ctx.strokeStyle = `rgba(186, 230, 253, ${(0.85 * (1 - implP)).toFixed(2)})`;
+              ctx.lineWidth = 5 * (1 - implP * 0.5);
+              ctx.beginPath();
+              ctx.arc(cx, cy, implR, 0, Math.PI * 2);
+              ctx.stroke();
+
+              for (let si = 0; si < 18; si += 1) {
+                const ang = (si / 18) * Math.PI * 2 + implElapsed * 3.5;
+                const rOuter = implR + 90;
+                const rInner = Math.max(20, implR - 60);
+                ctx.strokeStyle = `rgba(224, 242, 254, ${(0.45 * (1 - implP)).toFixed(2)})`;
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.moveTo(cx + Math.cos(ang) * rOuter, cy + Math.sin(ang) * rOuter);
+                ctx.lineTo(cx + Math.cos(ang) * rInner, cy + Math.sin(ang) * rInner);
+                ctx.stroke();
+              }
+            }
+
+            // Pure-white radiance shockwave shattering the void
+            if (awProg >= 0.62) {
+              const burstP = (awProg - 0.62) / 0.38;
+              const burstR = 36 + burstP * 620;
+              ctx.globalCompositeOperation = "lighter";
+              ctx.strokeStyle = `rgba(255, 255, 255, ${(0.92 * (1 - burstP)).toFixed(2)})`;
+              ctx.lineWidth = 8 * (1 - burstP * 0.7);
+              ctx.beginPath();
+              ctx.arc(cx, cy, burstR, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
           if (awProg < 0.65) {
             const conv = 1 - awProg / 0.65;
             const orbCols = [
@@ -5497,6 +6457,8 @@ export function SideScrollExpeditionModal({
           pureRise: imgWhiteRise,
           pureThrust: imgWhiteThrust,
           pureRevert: imgWhiteRelease,
+          summonKnight: isP2Visual ? imgWhiteRelease : imgSwordWarcry,
+          whiteKingFlash: imgWhiteIdle,
           ultimate: imgSwordUltimate,
         };
         const activeSheet = sheetMap[sb.action];
@@ -5514,9 +6476,12 @@ export function SideScrollExpeditionModal({
                   : 0.36 + ((rawActionProg - 0.66) / 0.34) * 0.64
               : rawActionProg;
           const fIdx =
-            sb.action === "idle" || sb.action === "walk" || sb.action === "run"
+            sb.action === "idle" ||
+            sb.action === "walk" ||
+            sb.action === "run" ||
+            sb.action === "whiteKingFlash"
               ? Math.floor(
-                  ((t / (sb.action === "idle" ? 1.2 : sb.action === "walk" ? 0.96 : 0.56)) % 1) * fc,
+                  ((t / (sb.action === "idle" || sb.action === "whiteKingFlash" ? 1.2 : sb.action === "walk" ? 0.96 : 0.56)) % 1) * fc,
                 )
               : Math.min(fc - 1, Math.floor(curvedProg * fc));
           const isPureWhiteAction =
@@ -5534,15 +6499,19 @@ export function SideScrollExpeditionModal({
             sb.action === "pureRise" ||
             sb.action === "pureThrust";
           const drawSize =
-            sb.action === "ultimate"
-              ? 215
-              : sb.action === "crimsonRain" || sb.action === "skyThunder"
-                ? 245
-                : isPureWhiteAction
-                  ? 230
-                  : sb.action === "cleave"
-                    ? 205
-                    : 185;
+            sb.action === "pureHeaven"
+              ? 315
+              : sb.action === "pureFinale" || sb.action === "pureRelease"
+                ? 270
+                : sb.action === "ultimate"
+                  ? 215
+                  : sb.action === "crimsonRain" || sb.action === "skyThunder"
+                    ? 245
+                    : isPureWhiteAction
+                      ? 230
+                      : sb.action === "cleave"
+                        ? 205
+                        : 185;
           const isHolyThrust = sb.action === "thrust";
           const thrustProg = isHolyThrust ? sb.actionTimer / sb.actionDur : 0;
           const isHolyDashing = isHolyThrust && sb.didStrike && thrustProg < 0.84;
@@ -5677,17 +6646,103 @@ export function SideScrollExpeditionModal({
           } else if (isHolyThrust) {
             ctx.filter = "brightness(1.36) saturate(1.35) drop-shadow(0 0 12px rgba(253,224,71,0.9))";
           }
-          ctx.drawImage(
-            activeSheet,
-            fIdx * fw,
-            0,
-            fw,
-            fh,
-            -drawSize / 2,
-            -drawSize,
-            drawSize,
-            drawSize,
-          );
+          const summonPointFrame: CanvasImageSource | null =
+            sb.action === "summonKnight"
+              ? vfxKaiPoint.frames.length > 0
+                ? vfxKaiPoint.frames[
+                    Math.min(
+                      vfxKaiPoint.frames.length - 1,
+                      Math.floor(curvedProg * vfxKaiPoint.frames.length),
+                    )
+                  ]!
+                : vfxKaiPoint.img.complete && vfxKaiPoint.img.naturalWidth > 0
+                  ? vfxKaiPoint.img
+                  : null
+              : null;
+          const whiteKingWkProg =
+            sb.action === "whiteKingFlash" ? sb.actionTimer / sb.actionDur : 0;
+          const whiteKingInAction =
+            sb.action === "whiteKingFlash" &&
+            whiteKingFlashDialogStepRef.current === null;
+          const whiteKingIsCoronation =
+            sb.action === "whiteKingFlash" &&
+            (!whiteKingInAction || whiteKingWkProg < 0.28);
+          const whiteKingIsCharging =
+            whiteKingInAction &&
+            whiteKingWkProg >= 0.28 &&
+            whiteKingWkProg < 0.6;
+          const whiteKingVfx = whiteKingIsCoronation
+            ? vfxWhiteKingCoronation
+            : whiteKingIsCharging
+              ? vfxWhiteKingCharge
+              : vfxWhiteKingCape;
+          const whiteKingSpriteFrame: CanvasImageSource | null =
+            sb.action === "whiteKingFlash"
+              ? whiteKingVfx.frames.length > 0
+                ? whiteKingVfx.frames[
+                    whiteKingIsCoronation
+                      ? whiteKingInAction
+                        ? Math.min(
+                            whiteKingVfx.frames.length - 1,
+                            Math.floor(
+                              Math.min(0.999, whiteKingWkProg / 0.28) *
+                                whiteKingVfx.frames.length,
+                            ),
+                          )
+                        : 0
+                      : whiteKingIsCharging
+                        ? Math.min(
+                            whiteKingVfx.frames.length - 1,
+                            Math.floor(
+                              Math.min(0.999, (whiteKingWkProg - 0.28) / 0.22) *
+                                whiteKingVfx.frames.length,
+                            ),
+                          )
+                        : Math.floor(((t / 0.9) % 1) * whiteKingVfx.frames.length)
+                  ]!
+                : whiteKingVfx.img.complete && whiteKingVfx.img.naturalWidth > 0
+                  ? whiteKingVfx.img
+                  : null
+              : null;
+          if (whiteKingSpriteFrame) {
+            const wkSize = whiteKingIsCharging
+              ? 250
+              : whiteKingIsCoronation
+                ? 265
+                : 275;
+            ctx.save();
+            ctx.shadowColor = "rgba(253, 224, 71, 0.95)";
+            ctx.shadowBlur = whiteKingIsCharging || whiteKingIsCoronation ? 32 : 24;
+            ctx.drawImage(
+              whiteKingSpriteFrame,
+              -wkSize / 2,
+              -wkSize,
+              wkSize,
+              wkSize,
+            );
+            ctx.restore();
+          } else if (summonPointFrame) {
+            const pointSize = 230;
+            ctx.drawImage(
+              summonPointFrame,
+              -pointSize / 2,
+              -pointSize,
+              pointSize,
+              pointSize,
+            );
+          } else {
+            ctx.drawImage(
+              activeSheet,
+              fIdx * fw,
+              0,
+              fw,
+              fh,
+              -drawSize / 2,
+              -drawSize,
+              drawSize,
+              drawSize,
+            );
+          }
           if (
             !sb.didStrike &&
             (sb.attackTempo === "delayed" || sb.attackTempo === "fast")
@@ -6900,6 +7955,13 @@ export function SideScrollExpeditionModal({
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      gifDecodeCancelled = true;
+      for (const ga of gifAssetsToCleanup) {
+        for (const bmp of ga.frames) {
+          bmp.close();
+        }
+        ga.frames.length = 0;
+      }
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", clearKeys);
@@ -7251,6 +8313,91 @@ export function SideScrollExpeditionModal({
               onDone={() => setBossTitleReveal(null)}
             />
           )}
+
+          {/* White King Flash Pre-Cast Cutscene */}
+          {whiteKingFlashDialogStep !== null && (() => {
+            const slide = WHITE_KING_FLASH_SLIDES[whiteKingFlashDialogStep];
+            if (!slide) return null;
+            const isLast =
+              whiteKingFlashDialogStep + 1 >= WHITE_KING_FLASH_SLIDES.length;
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="animate-fade-in-story absolute inset-0 z-40 flex flex-col justify-end overflow-hidden bg-gradient-to-t from-black/88 via-black/36 to-transparent"
+              >
+                <div className="pointer-events-none relative flex min-h-0 flex-1 items-end px-4 sm:flex-none sm:px-10">
+                  <div className="relative flex h-full items-end justify-center sm:h-auto">
+                    <div
+                      aria-hidden="true"
+                      className="absolute bottom-2 size-[34cqw] max-h-80 max-w-80 rounded-full bg-[radial-gradient(circle,rgba(253,224,71,0.48)_0%,rgba(255,255,255,0.22)_55%,transparent_75%)] blur-2xl sm:bottom-4 sm:size-[26cqw]"
+                    />
+                    <img
+                      src={SCENE_ASSETS.whiteKingCrownPortrait}
+                      alt={slide.speaker}
+                      draggable={false}
+                      className="animate-fade-in-story relative z-10 h-[92%] w-auto max-w-[92vw] object-contain drop-shadow-[0_14px_38px_rgba(253,224,71,0.45)] sm:-mb-[6cqw] sm:h-[36cqw] sm:max-h-[30rem]"
+                    />
+                  </div>
+                </div>
+                <CutsceneDialogueBox
+                  accent={slide.accent}
+                  compact
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative z-20"
+                >
+                  <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-end sm:gap-4">
+                    <div
+                      key={whiteKingFlashDialogStep}
+                      className="animate-fade-in-story min-w-0 flex-1"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`${CUTSCENE_BADGE_CLASS} border-amber-200/70 bg-amber-500/20 px-2.5 py-0.5 text-[11px] text-amber-100 sm:px-3 sm:text-xs`}
+                        >
+                          {slide.speaker}
+                        </span>
+                        <span className={`${CUTSCENE_STEP_CLASS} ml-auto`}>
+                          {whiteKingFlashDialogStep + 1} / {WHITE_KING_FLASH_SLIDES.length}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 font-serif-story text-sm font-semibold leading-snug text-parchment sm:text-[clamp(0.95rem,1.6cqw,1.3rem)] sm:leading-relaxed">
+                        {slide.line}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-amber-200/85 sm:text-[clamp(0.8rem,1.25cqw,1.05rem)]">
+                        {slide.subline}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playWoodTap();
+                          if (!isLast) {
+                            setWhiteKingFlashDialogStep((prev) =>
+                              prev !== null ? prev + 1 : null,
+                            );
+                          } else {
+                            setWhiteKingFlashDialogStep(null);
+                            setBossTitleReveal({
+                              id: Date.now() + Math.random(),
+                              variant: "boss",
+                              eyebrow: "【聖鐘敲響，王冠加冕】",
+                              title: "白王一閃，萬象皆斷",
+                              subtitle: "THE WHITE KING · SEVERANCE",
+                            });
+                            canvasRef.current?.focus();
+                          }
+                        }}
+                        className={CUTSCENE_NEXT_BTN_CLASS}
+                      >
+                        {isLast ? "見證白王 (E)" : "下一句 (E) ›"}
+                      </button>
+                    </div>
+                  </div>
+                </CutsceneDialogueBox>
+              </div>
+            );
+          })()}
 
           {/* Phase 2 Pure White Awakening Dialogue Cutscene */}
           {pureAwakenDialogStep !== null && (() => {
