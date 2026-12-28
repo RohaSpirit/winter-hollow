@@ -866,6 +866,43 @@ class CozyAudioEngine {
     noise.start(now);
     noise.stop(now + dur + 0.01);
   }
+
+  private playAudioFile(src: string, volume = 0.85, onEnded?: () => void): void {
+    if (this.muted || typeof window === "undefined") return;
+    try {
+      const audio = new Audio(src);
+      audio.volume = Math.max(0, Math.min(1, volume * this.volume));
+      if (onEnded) {
+        let fired = false;
+        const triggerOnce = () => {
+          if (fired) return;
+          fired = true;
+          onEnded();
+        };
+        audio.addEventListener("ended", triggerOnce, { once: true });
+        audio.addEventListener("timeupdate", () => {
+          if (
+            Number.isFinite(audio.duration) &&
+            audio.duration > 0.6 &&
+            audio.currentTime >= audio.duration - 0.35
+          ) {
+            triggerOnce();
+          }
+        });
+      }
+      void audio.play().catch(() => {});
+    } catch {
+      // Ignore audio playback errors
+    }
+  }
+
+  public playKnightsKneel(): void {
+    this.playAudioFile("./audio/bgm/Knights-Kneel.mp3", 0.9);
+  }
+
+  public playKnightsOath(onEnded?: () => void): void {
+    this.playAudioFile("./audio/bgm/Knights-Oath.mp3", 0.95, onEnded);
+  }
 }
 
 export const audioEngine = new CozyAudioEngine();

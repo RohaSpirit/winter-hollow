@@ -432,6 +432,7 @@ export function SideScrollExpeditionModal({
     hp: number;
     maxHp: number;
     skillLabel: string;
+    phase?: 1 | 2;
   } | null>(null);
   const [bossIntroLetterbox, setBossIntroLetterbox] = useState(false);
   const [bossIntroDialogue, setBossIntroDialogue] = useState<string | null>(null);
@@ -1060,6 +1061,16 @@ export function SideScrollExpeditionModal({
     const vfxWhiteKingCoronation = loadGifFrames(SCENE_ASSETS.whiteKingCoronationGif);
     const vfxWhiteKingCape = loadGifFrames(SCENE_ASSETS.whiteKingCapeGif);
     const vfxWhiteKingCharge = loadGifFrames(SCENE_ASSETS.whiteKingChargeGif);
+    const vfxWhiteKingKnights = [
+      loadGifFrames(SCENE_ASSETS.whiteKingKnight1Gif),
+      loadGifFrames(SCENE_ASSETS.whiteKingKnight2Gif),
+      loadGifFrames(SCENE_ASSETS.whiteKingKnight3Gif),
+      loadGifFrames(SCENE_ASSETS.whiteKingKnight4Gif),
+      loadGifFrames(SCENE_ASSETS.whiteKingKnight5Gif),
+      loadGifFrames(SCENE_ASSETS.whiteKingKnight6Gif),
+      loadGifFrames(SCENE_ASSETS.whiteKingKnight7Gif),
+      loadGifFrames(SCENE_ASSETS.whiteKingKnight8Gif),
+    ];
 
     const imgMobCaterpillar = new Image();
     imgMobCaterpillar.src = SCENE_ASSETS.mobCaterpillarSheet;
@@ -1202,8 +1213,8 @@ export function SideScrollExpeditionModal({
     }));
 
     const triggerShake = (amp: number, dur: number) => {
-      shakeAmp = Math.max(shakeAmp, amp);
-      shakeTime = Math.max(shakeTime, dur);
+      shakeAmp = Math.max(shakeAmp, Math.min(6, amp * 0.45));
+      shakeTime = Math.max(shakeTime, Math.min(0.24, dur * 0.75));
     };
 
     const emitSparks = (x: number, y: number, color: string, count: number) => {
@@ -1780,6 +1791,8 @@ export function SideScrollExpeditionModal({
       pureAwakenAt?: number;
       usedWhiteKingFlash: boolean;
       whiteKingStartX?: number;
+      didKnightsKneelSfx?: boolean;
+      didKnightsOathSfx?: boolean;
     }
     let silentBoss: SilentBossState | null = null;
 
@@ -1896,13 +1909,11 @@ export function SideScrollExpeditionModal({
         life: 0.6,
       });
 
-      // Trigger Phase 2: Seven-Luminaries Unified Pure White Form at <= 50% HP
-      if (
-        silentBoss.hp > 0 &&
-        silentBoss.hp <= silentBoss.maxHp * 0.5 &&
-        silentBoss.phase === 1
-      ) {
+      // Trigger Phase 2: Seven-Luminaries Unified Pure White Form with independent Phase 2 HP bar
+      if (silentBoss.hp <= 0 && silentBoss.phase === 1) {
         silentBoss.phase = 2;
+        silentBoss.maxHp = 260;
+        silentBoss.hp = silentBoss.maxHp;
         silentBoss.pureShield = 180;
         silentBoss.action = "pureAwaken";
         silentBoss.pureAwakenAt = performance.now();
@@ -1941,11 +1952,19 @@ export function SideScrollExpeditionModal({
           title: "純白劍聖・凱",
           subtitle: "以此劍，守護世間一切美好！",
         });
+        setSilentBossHud({
+          hp: silentBoss.hp,
+          maxHp: silentBoss.maxHp,
+          skillLabel: "【純白型態】七曜合一・純白覺醒",
+          phase: 2,
+        });
+        return;
       }
 
       setSilentBossHud({
         hp: silentBoss.hp,
         maxHp: silentBoss.maxHp,
+        phase: silentBoss.phase,
         skillLabel:
           silentBoss.phase === 2
             ? `【純白型態】${SILENT_SKILL_LABELS[silentBoss.action]}`
@@ -1957,7 +1976,7 @@ export function SideScrollExpeditionModal({
           silentBoss.hp = 1;
           silentBoss.action = "whiteKingFlash";
           silentBoss.actionTimer = 0;
-          silentBoss.actionDur = 6.4;
+          silentBoss.actionDur = 8.2;
           silentBoss.didStrike = false;
           silentBoss.comboQueue.length = 0;
           silentBoss.bolts.length = 0;
@@ -1967,7 +1986,7 @@ export function SideScrollExpeditionModal({
           silentBoss.knights.length = 0;
           silentBoss.y = cfg.groundY;
           silentBoss.dashVx = 0;
-          // Stage framing: Camera locked to stage; Player on visible far left, White King completely inside visible right
+          // Stage framing: Camera locked to stage; Player in center surrounded by 8 knights (4 left, 4 right), White King on visible right
           const stageCenter = Math.max(
             LOGICAL_W * 0.5,
             Math.min(cfg.worldWidth - LOGICAL_W * 0.5, silentBoss.x),
@@ -1977,14 +1996,16 @@ export function SideScrollExpeditionModal({
             Math.min(cfg.worldWidth - LOGICAL_W, stageCenter - LOGICAL_W * 0.5),
           );
           cameraX = stageLeft;
-          player.x = stageLeft + 105;
+          player.x = stageLeft + 492;
           player.y = cfg.groundY;
           player.vx = 0;
           player.vy = 0;
           player.grounded = true;
           player.facing = 1;
-          silentBoss.x = stageLeft + LOGICAL_W - 185;
+          silentBoss.x = stageLeft + LOGICAL_W - 145;
           silentBoss.whiteKingStartX = silentBoss.x;
+          silentBoss.didKnightsKneelSfx = false;
+          silentBoss.didKnightsOathSfx = false;
           silentBoss.facing = -1;
           audioEngine.playBgm("churchBell", {
             fadeInMs: 120,
@@ -1995,6 +2016,7 @@ export function SideScrollExpeditionModal({
           setSilentBossHud({
             hp: 1,
             maxHp: silentBoss.maxHp,
+            phase: 2,
             skillLabel: "【聖鐘敲響，王冠加冕】",
           });
           return;
@@ -2073,8 +2095,8 @@ export function SideScrollExpeditionModal({
         x: 1290,
         y: cfg.groundY,
         facing: player.x < 1290 ? -1 : 1,
-        hp: 520,
-        maxHp: 520,
+        hp: 260,
+        maxHp: 260,
         hitFlash: 0,
         cooldown: 0.85,
         action: "idle",
@@ -2118,8 +2140,9 @@ export function SideScrollExpeditionModal({
       });
       triggerShake(9, 0.4);
       setSilentBossHud({
-        hp: 520,
-        maxHp: 520,
+        hp: 260,
+        maxHp: 260,
+        phase: 1,
         skillLabel: "拔劍警戒",
       });
       setBossTitleReveal({
@@ -2646,7 +2669,7 @@ export function SideScrollExpeditionModal({
           0,
           Math.min(
             cfg.worldWidth - LOGICAL_W,
-            (silentBoss.whiteKingStartX ?? silentBoss.x) - (LOGICAL_W - 185),
+            (silentBoss.whiteKingStartX ?? silentBoss.x) - (LOGICAL_W - 145),
           ),
         );
         cameraX = wkCam;
@@ -3418,7 +3441,6 @@ export function SideScrollExpeditionModal({
                         "skyThunder",
                         "skyThunder",
                         "skyThunder",
-                        "summonKnight",
                       ]
                     : [
                         "thrust",
@@ -3438,7 +3460,6 @@ export function SideScrollExpeditionModal({
                         "skyThunder",
                         "skyThunder",
                         "skyThunder",
-                        "summonKnight",
                       ];
                 const filtered = pool.filter((p) => p !== sb.lastSkill);
                 nextAct =
@@ -3582,6 +3603,7 @@ export function SideScrollExpeditionModal({
             setSilentBossHud({
               hp: sb.hp,
               maxHp: sb.maxHp,
+              phase: sb.phase,
               skillLabel: isFollowup
                 ? `${p2Prefix}連段・${tempoPrefix}${SILENT_SKILL_LABELS[nextAct]}`
                 : `${p2Prefix}${tempoPrefix}${SILENT_SKILL_LABELS[nextAct]}`,
@@ -4325,16 +4347,38 @@ export function SideScrollExpeditionModal({
             }
           } else if (sb.action === "whiteKingFlash") {
             const startX = sb.whiteKingStartX ?? sb.x;
-            const stageLeft = Math.max(0, startX - (LOGICAL_W - 185));
-            const endX = stageLeft + 260;
-            if (prog >= 0.48 && prog < 0.56) {
-              const dashP = Math.min(1, (prog - 0.48) / 0.08);
+            const stageLeft = Math.max(0, startX - (LOGICAL_W - 145));
+            const endX = stageLeft + 235;
+            if (prog >= 0.16 && !sb.didKnightsKneelSfx) {
+              sb.didKnightsKneelSfx = true;
+              audioEngine.playKnightsKneel();
+            }
+            if (prog >= 0.2 && !sb.didKnightsOathSfx) {
+              sb.didKnightsOathSfx = true;
+              audioEngine.playKnightsOath(() => {
+                if (
+                  silentBoss &&
+                  silentBoss.active &&
+                  silentBoss.action === "whiteKingFlash" &&
+                  !silentBoss.didStrike
+                ) {
+                  silentBoss.actionTimer = Math.max(
+                    silentBoss.actionTimer,
+                    silentBoss.actionDur * 0.54,
+                  );
+                }
+              });
+            }
+            if (prog >= 0.54 && prog < 0.5625) {
+              const dashP = Math.min(1, (prog - 0.54) / 0.0225);
               const easedDash = 1 - Math.pow(1 - dashP, 3);
               sb.x = startX + (endX - startX) * easedDash;
-            } else if (prog >= 0.56) {
+              emitSparks(sb.x, sb.y - 68, "#ffffff", 14);
+              emitSparks(sb.x, sb.y - 54, "#fef9c3", 8);
+            } else if (prog >= 0.5625) {
               sb.x = endX;
             }
-            if (prog >= 0.48 && !sb.didStrike) {
+            if (prog >= 0.54 && !sb.didStrike) {
               sb.didStrike = true;
               sb.facing = -1;
               audioEngine.playDoorSlam();
@@ -4386,6 +4430,7 @@ export function SideScrollExpeditionModal({
               setSilentBossHud({
                 hp: 0,
                 maxHp: sb.maxHp,
+                phase: 2,
                 skillLabel: SILENT_SKILL_LABELS.pureRevert,
               });
             } else {
@@ -4404,6 +4449,7 @@ export function SideScrollExpeditionModal({
             setSilentBossHud({
               hp: sb.hp,
               maxHp: sb.maxHp,
+              phase: sb.phase,
               skillLabel:
                 sb.comboQueue.length > 0
                   ? "連段蓄勢中……"
@@ -6027,9 +6073,9 @@ export function SideScrollExpeditionModal({
             imgWhiteCourtBg.naturalWidth > 0
           ) {
             const fadeOutAlpha =
-              wkProg < 0.78 ? 1 : Math.max(0, 1 - (wkProg - 0.78) / 0.22);
-            if (wkProg < 0.24) {
-              const warpP = wkProg / 0.24;
+              wkProg < 0.85 ? 1 : Math.max(0, 1 - (wkProg - 0.85) / 0.15);
+            if (wkProg < 0.14) {
+              const warpP = wkProg / 0.14;
               const warpAmp = (1 - warpP) * 85;
               const slices = 16;
               const sliceH = LOGICAL_H / slices;
@@ -6080,9 +6126,9 @@ export function SideScrollExpeditionModal({
           if (imgWhiteKingStar.complete && imgWhiteKingStar.naturalWidth > 0) {
             const starAlpha = isDialog
               ? 0.8
-              : wkProg < 0.78
+              : wkProg < 0.85
                 ? 0.9
-                : Math.max(0, 0.9 * (1 - (wkProg - 0.78) / 0.22));
+                : Math.max(0, 0.9 * (1 - (wkProg - 0.85) / 0.15));
             const starSize = 310 + Math.sin(t * 5) * 10;
             ctx.save();
             ctx.globalCompositeOperation = "lighter";
@@ -6099,8 +6145,92 @@ export function SideScrollExpeditionModal({
             ctx.restore();
           }
 
+          // 2.5. Eight Oath Knights surrounding the player (4 left facing right, 4 right facing left)
+          // Appear after dialogue ends as the domain warps open, then kneel simultaneously (0.16 -> 0.24) while oath plays before the slash (0.54)
+          if (!isDialog) {
+            const knightAlpha =
+              wkProg < 0.06
+                ? wkProg / 0.06
+                : wkProg < 0.86
+                  ? 0.98
+                  : Math.max(0, 0.98 * (1 - (wkProg - 0.86) / 0.14));
+            if (knightAlpha > 0.02) {
+              const kneelP =
+                wkProg < 0.16
+                  ? 0
+                  : wkProg >= 0.24
+                    ? 1
+                    : (wkProg - 0.16) / 0.08;
+              const knightSlots = [
+                { x: cameraX + 90, facingRight: true },
+                { x: cameraX + 185, facingRight: true },
+                { x: cameraX + 280, facingRight: true },
+                { x: cameraX + 375, facingRight: true },
+                { x: cameraX + 605, facingRight: false },
+                { x: cameraX + 695, facingRight: false },
+                { x: cameraX + 785, facingRight: false },
+                { x: cameraX + 875, facingRight: false },
+              ];
+              const knightSize = 188;
+              ctx.save();
+              ctx.globalAlpha = knightAlpha;
+              for (let ki = 0; ki < knightSlots.length; ki += 1) {
+                const slot = knightSlots[ki]!;
+                const kVfx = vfxWhiteKingKnights[ki]!;
+                const kFrame: CanvasImageSource | null =
+                  kVfx.frames.length > 0
+                    ? kVfx.frames[
+                        Math.min(
+                          kVfx.frames.length - 1,
+                          Math.floor(kneelP * (kVfx.frames.length - 1)),
+                        )
+                      ]!
+                    : kVfx.img.complete && kVfx.img.naturalWidth > 0
+                      ? kVfx.img
+                      : null;
+                if (!kFrame) continue;
+                ctx.save();
+                ctx.translate(slot.x, cfg.groundY + 14);
+                if (slot.facingRight) ctx.scale(-1, 1);
+                ctx.shadowColor = "rgba(253, 224, 71, 0.48)";
+                ctx.shadowBlur = 12;
+                ctx.drawImage(
+                  kFrame,
+                  -knightSize / 2,
+                  -knightSize,
+                  knightSize,
+                  knightSize,
+                );
+                ctx.restore();
+
+                // Synchronized golden oath ring pulse as all 8 knights kneel together
+                if (!isDialog && wkProg >= 0.21 && wkProg < 0.31) {
+                  const oathP = (wkProg - 0.21) / 0.1;
+                  ctx.save();
+                  ctx.globalCompositeOperation = "lighter";
+                  ctx.globalAlpha = knightAlpha * (1 - oathP) * 0.75;
+                  ctx.strokeStyle = "#fde047";
+                  ctx.lineWidth = 2;
+                  ctx.beginPath();
+                  ctx.ellipse(
+                    slot.x,
+                    cfg.groundY + 2,
+                    18 + oathP * 32,
+                    6 + oathP * 10,
+                    0,
+                    0,
+                    Math.PI * 2,
+                  );
+                  ctx.stroke();
+                  ctx.restore();
+                }
+              }
+              ctx.restore();
+            }
+          }
+
           // 3. Drifting Ivory Feathers & Golden Dust
-          if (!isDialog && wkProg < 0.88) {
+          if (!isDialog && wkProg < 0.92) {
             drawGifVfx(
               vfxWhiteKingFeathers,
               cameraX + LOGICAL_W * 0.5,
@@ -6111,9 +6241,9 @@ export function SideScrollExpeditionModal({
             );
           }
 
-          // 3.5. Time-Dilation Vignette, Converging Mana Ribbons & Blade-Tip Singularity (0.28 -> 0.48)
-          if (!isDialog && wkProg >= 0.28 && wkProg < 0.48) {
-            const chargeP = (wkProg - 0.28) / 0.2;
+          // 3.5. Time-Dilation Vignette, Converging Mana Ribbons & Blade-Tip Singularity (0.30 -> 0.54)
+          if (!isDialog && wkProg >= 0.3 && wkProg < 0.54) {
+            const chargeP = (wkProg - 0.3) / 0.24;
             const bladeTipX = sb.x - 56;
             const bladeTipY = sb.y - 68;
             ctx.save();
@@ -6193,24 +6323,20 @@ export function SideScrollExpeditionModal({
             ctx.restore();
           }
 
-          // 4 & 5. Impact Frame + Afterimages + Golden Crack + Calligraphy Cut-in (0.48 -> 0.90)
-          if (!isDialog && wkProg >= 0.48 && wkProg < 0.9) {
-            // Anime-style high-contrast Impact Frame & radial speed lines (0.48 -> 0.525)
-            if (wkProg >= 0.48 && wkProg < 0.525) {
-              const impP = (wkProg - 0.48) / 0.045;
-              const isMonoInvert = impP < 0.45;
+          // 4 & 5. Gentle Impact Glow + Afterimages + Golden Crack + Calligraphy Cut-in (0.54 -> 0.94)
+          if (!isDialog && wkProg >= 0.54 && wkProg < 0.94) {
+            // Soft golden impact veil & radial speed lines (reduced flash to prevent eye strain)
+            if (wkProg >= 0.54 && wkProg < 0.58) {
+              const impP = (wkProg - 0.54) / 0.04;
               ctx.save();
-              ctx.fillStyle = isMonoInvert
-                ? `rgba(255, 255, 255, ${(0.88 * (1 - impP * 0.4)).toFixed(2)})`
-                : `rgba(254, 240, 138, ${(0.62 * (1 - impP)).toFixed(2)})`;
+              ctx.fillStyle = `rgba(254, 240, 138, ${(0.28 * (1 - impP)).toFixed(2)})`;
               ctx.fillRect(cameraX - 40, -40, LOGICAL_W + 80, LOGICAL_H + 80);
-              // Radial speed lines centered on impact
               const cxImp = player.x + 60;
               const cyImp = midY;
-              ctx.strokeStyle = isMonoInvert ? "rgba(15, 23, 42, 0.85)" : "rgba(253, 224, 71, 0.9)";
-              ctx.lineWidth = 3;
-              for (let li = 0; li < 24; li += 1) {
-                const a = (li / 24) * Math.PI * 2;
+              ctx.strokeStyle = `rgba(253, 224, 71, ${(0.55 * (1 - impP)).toFixed(2)})`;
+              ctx.lineWidth = 2.5;
+              for (let li = 0; li < 20; li += 1) {
+                const a = (li / 20) * Math.PI * 2;
                 ctx.beginPath();
                 ctx.moveTo(cxImp + Math.cos(a) * 90, cyImp + Math.sin(a) * 90);
                 ctx.lineTo(cxImp + Math.cos(a) * 760, cyImp + Math.sin(a) * 760);
@@ -6219,19 +6345,58 @@ export function SideScrollExpeditionModal({
               ctx.restore();
             }
 
-            // 5 Golden-White Afterimages along the supersonic dash trajectory (0.48 -> 0.60)
-            if (wkProg < 0.6) {
-              const ghostAlpha = wkProg < 0.54 ? 0.52 : Math.max(0, 0.52 * (1 - (wkProg - 0.54) / 0.06));
+            // 5 Golden-White Afterimages & Blazing White-Light Particle Trail along the 2x dash (0.54 -> 0.65)
+            if (wkProg < 0.65) {
+              const trailP = Math.max(0, Math.min(1, (wkProg - 0.54) / 0.11));
+              const ghostAlpha = wkProg < 0.58 ? 0.56 : Math.max(0, 0.56 * (1 - (wkProg - 0.58) / 0.07));
               const startX = sb.whiteKingStartX ?? sb.x;
-              const stageLeft = Math.max(0, startX - (LOGICAL_W - 185));
-              const endX = stageLeft + 260;
+              const stageLeft = Math.max(0, startX - (LOGICAL_W - 145));
+              const endX = stageLeft + 235;
+              const curTailX = wkProg < 0.5625 ? sb.x : endX;
+
+              // Blazing white-light comet streak & streaking particles
+              const streakAlpha = Math.max(0, 0.92 * (1 - trailP));
+              if (streakAlpha > 0.02) {
+                ctx.save();
+                ctx.globalCompositeOperation = "lighter";
+                const trailGrad = ctx.createLinearGradient(startX, sb.y - 68, curTailX, sb.y - 68);
+                trailGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+                trailGrad.addColorStop(0.55, `rgba(254, 249, 195, ${(streakAlpha * 0.55).toFixed(2)})`);
+                trailGrad.addColorStop(1, `rgba(255, 255, 255, ${streakAlpha.toFixed(2)})`);
+                ctx.strokeStyle = trailGrad;
+                ctx.lineWidth = 22 * (1 - trailP * 0.65);
+                ctx.lineCap = "round";
+                ctx.shadowColor = "#ffffff";
+                ctx.shadowBlur = 22;
+                ctx.beginPath();
+                ctx.moveTo(startX, sb.y - 68);
+                ctx.lineTo(curTailX, sb.y - 68);
+                ctx.stroke();
+
+                // Streaking white-light particles along the trajectory
+                for (let pi = 0; pi < 18; pi += 1) {
+                  const seed = (pi * 0.6180339) % 1;
+                  const px = startX + (curTailX - startX) * ((seed + trailP * 0.45) % 1);
+                  const py = sb.y - 68 + Math.sin(pi * 2.7 + t * 22) * (18 + seed * 22);
+                  const pLen = 18 + seed * 34;
+                  ctx.globalAlpha = streakAlpha * (0.45 + seed * 0.55);
+                  ctx.strokeStyle = pi % 3 === 0 ? "#fef9c3" : "#ffffff";
+                  ctx.lineWidth = 1.8 + seed * 2.4;
+                  ctx.beginPath();
+                  ctx.moveTo(px, py);
+                  ctx.lineTo(px + pLen, py);
+                  ctx.stroke();
+                }
+                ctx.restore();
+              }
+
               const chargeFrames = vfxWhiteKingCharge.frames;
               const ghostFrame: CanvasImageSource | null =
                 chargeFrames.length > 0
                   ? chargeFrames[
                       Math.min(
                         chargeFrames.length - 1,
-                        Math.floor(Math.min(0.999, (wkProg - 0.28) / 0.32) * chargeFrames.length),
+                        Math.floor(Math.min(0.999, (wkProg - 0.3) / 0.33) * chargeFrames.length),
                       )
                     ]!
                   : vfxWhiteKingCharge.img.complete && vfxWhiteKingCharge.img.naturalWidth > 0
@@ -6255,11 +6420,11 @@ export function SideScrollExpeditionModal({
               imgWhiteKingCrack.naturalWidth > 0
             ) {
               const crackAlpha =
-                wkProg < 0.48
-                  ? (wkProg - 0.45) / 0.03
-                  : wkProg < 0.74
+                wkProg < 0.57
+                  ? (wkProg - 0.54) / 0.03
+                  : wkProg < 0.85
                     ? 0.98
-                    : Math.max(0, 0.98 * (1 - (wkProg - 0.74) / 0.14));
+                    : Math.max(0, 0.98 * (1 - (wkProg - 0.85) / 0.09));
               const crackW = LOGICAL_W * 1.12;
               const crackH =
                 crackW *
@@ -6280,8 +6445,8 @@ export function SideScrollExpeditionModal({
             }
 
             // Golden cross-flare & expanding sacred rings on impact
-            if (wkProg >= 0.45 && wkProg < 0.78) {
-              const ringP = (wkProg - 0.45) / 0.33;
+            if (wkProg >= 0.54 && wkProg < 0.88) {
+              const ringP = (wkProg - 0.54) / 0.34;
               ctx.save();
               ctx.globalCompositeOperation = "lighter";
               ctx.globalAlpha = Math.max(0, 0.9 * (1 - ringP));
@@ -6293,11 +6458,11 @@ export function SideScrollExpeditionModal({
 
               // Chuunibyou Calligraphy Cut-in in the sky
               const textAlpha =
-                wkProg < 0.5
-                  ? (wkProg - 0.45) / 0.05
-                  : wkProg < 0.7
+                wkProg < 0.58
+                  ? (wkProg - 0.54) / 0.04
+                  : wkProg < 0.82
                     ? 0.95
-                    : Math.max(0, 0.95 * (1 - (wkProg - 0.7) / 0.08));
+                    : Math.max(0, 0.95 * (1 - (wkProg - 0.82) / 0.06));
               ctx.globalAlpha = textAlpha;
               ctx.textAlign = "center";
               ctx.shadowColor = "rgba(245, 158, 11, 0.95)";
@@ -6666,11 +6831,11 @@ export function SideScrollExpeditionModal({
             whiteKingFlashDialogStepRef.current === null;
           const whiteKingIsCoronation =
             sb.action === "whiteKingFlash" &&
-            (!whiteKingInAction || whiteKingWkProg < 0.28);
+            (!whiteKingInAction || whiteKingWkProg < 0.16);
           const whiteKingIsCharging =
             whiteKingInAction &&
-            whiteKingWkProg >= 0.28 &&
-            whiteKingWkProg < 0.6;
+            whiteKingWkProg >= 0.3 &&
+            whiteKingWkProg < 0.62;
           const whiteKingVfx = whiteKingIsCoronation
             ? vfxWhiteKingCoronation
             : whiteKingIsCharging
@@ -6685,7 +6850,7 @@ export function SideScrollExpeditionModal({
                         ? Math.min(
                             whiteKingVfx.frames.length - 1,
                             Math.floor(
-                              Math.min(0.999, whiteKingWkProg / 0.28) *
+                              Math.min(0.999, whiteKingWkProg / 0.16) *
                                 whiteKingVfx.frames.length,
                             ),
                           )
@@ -6694,11 +6859,11 @@ export function SideScrollExpeditionModal({
                         ? Math.min(
                             whiteKingVfx.frames.length - 1,
                             Math.floor(
-                              Math.min(0.999, (whiteKingWkProg - 0.28) / 0.22) *
+                              Math.min(0.999, (whiteKingWkProg - 0.3) / 0.18) *
                                 whiteKingVfx.frames.length,
                             ),
                           )
-                        : Math.floor(((t / 0.9) % 1) * whiteKingVfx.frames.length)
+                        : Math.floor(((t / 0.62) % 1) * whiteKingVfx.frames.length)
                   ]!
                 : whiteKingVfx.img.complete && whiteKingVfx.img.naturalWidth > 0
                   ? whiteKingVfx.img
@@ -8606,8 +8771,20 @@ export function SideScrollExpeditionModal({
           {(bossHud || silentBossHud) && (
             <div className="pointer-events-none absolute right-6 bottom-16 left-6 z-20 mx-auto max-w-lg rounded-2xl border border-amber-300/50 bg-[#120b05]/85 px-4 py-2 shadow-[0_8px_30px_rgba(245,158,11,0.35)] backdrop-blur-xs">
               <div className="mb-1 flex items-center justify-between text-xs font-bold">
-                <span className={silentBossHud ? "text-sky-300" : "text-amber-300"}>
-                  {silentBossHud ? "⚔ 負罪之劍・凱" : "★ 黃金蚯蚓王 BOSS"}
+                <span
+                  className={
+                    silentBossHud
+                      ? silentBossHud.phase === 2
+                        ? "text-amber-200 drop-shadow-[0_0_8px_rgba(253,224,71,0.75)]"
+                        : "text-sky-300"
+                      : "text-amber-300"
+                  }
+                >
+                  {silentBossHud
+                    ? silentBossHud.phase === 2
+                      ? "✦ 純白劍聖・凱（II）"
+                      : "⚔ 負罪之劍・凱（I）"
+                    : "★ 黃金蚯蚓王 BOSS"}
                 </span>
                 <span className="text-amber-100/90">
                   {(silentBossHud ?? bossHud)!.skillLabel}
@@ -8623,7 +8800,9 @@ export function SideScrollExpeditionModal({
                   }}
                   className={`h-full rounded-full transition-all duration-100 ${
                     silentBossHud
-                      ? "bg-gradient-to-r from-sky-600 via-cyan-400 to-indigo-300"
+                      ? silentBossHud.phase === 2
+                        ? "bg-gradient-to-r from-amber-200 via-white to-yellow-300 shadow-[0_0_12px_rgba(253,224,71,0.85)]"
+                        : "bg-gradient-to-r from-sky-600 via-cyan-400 to-indigo-300"
                       : "bg-gradient-to-r from-amber-500 via-yellow-400 to-orange-400"
                   }`}
                 />
