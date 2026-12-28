@@ -903,6 +903,10 @@ class CozyAudioEngine {
   public playKnightsOath(onEnded?: () => void): void {
     this.playAudioFile("./audio/bgm/Knights-Oath.mp3", 0.95, onEnded);
   }
+
+  public playWhiteKingFlash(): void {
+    this.playAudioFile("./audio/bgm/White-King-Flash.mp3", 1.0);
+  }
 }
 
 export const audioEngine = new CozyAudioEngine();

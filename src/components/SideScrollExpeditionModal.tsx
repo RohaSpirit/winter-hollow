@@ -4381,6 +4381,7 @@ export function SideScrollExpeditionModal({
             if (prog >= 0.54 && !sb.didStrike) {
               sb.didStrike = true;
               sb.facing = -1;
+              audioEngine.playWhiteKingFlash();
               audioEngine.playDoorSlam();
               audioEngine.playStumble();
               audioEngine.playHintPing();
