@@ -2519,6 +2519,8 @@ export function App() {
                 setTownQuestState((prev) => ({
                   ...prev,
                   talkedBaron: true,
+                  gateRaidCleared: true,
+                  tailKaiWitnessed: true,
                   talkedMarketWitness: true,
                   talkedSquareWitness: true,
                   talkedSimon: true,
@@ -2639,6 +2641,8 @@ export function App() {
                 setTownQuestState((prev) => ({
                   ...prev,
                   talkedBaron: true,
+                  gateRaidCleared: true,
+                  tailKaiWitnessed: true,
                   talkedMarketWitness: true,
                   talkedSquareWitness: true,
                   talkedSimon: true,

@@ -215,6 +215,7 @@ export function MashRemnant2DBattleModal({
     let pVx = 0;
     let pVy = 0;
     let pFacing: 1 | -1 = 1;
+    let pAttackFacing: 1 | -1 = 1;
     let pOnGround = true;
     let pJumpsLeft = 2;
     let pHp = maxPlayerHp;
@@ -225,6 +226,10 @@ export function MashRemnant2DBattleModal({
     let pComboStep: 1 | 2 | 3 = 1;
     let pComboReset = 0;
     let pWalkPhase = 0;
+    let pCrouching = false;
+    let pCrouchBlend = 0;
+    let pLandSquash = 0;
+    let pJumpStretch = 0;
     let maroReviveUsed = false;
 
     let bX = 950;
@@ -374,10 +379,11 @@ export function MashRemnant2DBattleModal({
       pComboStep = step === 1 ? 2 : step === 2 ? 3 : 1;
       pComboReset = 0.72;
       pAttackCooldown = step === 3 ? 0.34 : 0.21;
+      pAttackFacing = pFacing;
       audioEngine.playDoorPush();
 
-      const slashX = pX + pFacing * 68;
-      const slashY = pY - 46;
+      const slashX = pX + pAttackFacing * 68;
+      const slashY = pCrouching ? pY - 30 : pY - 46;
       slashes.push({
         x: slashX,
         y: slashY,
@@ -427,7 +433,10 @@ export function MashRemnant2DBattleModal({
       }
       pVy = pJumpsLeft === 2 ? -670 : -600;
       pOnGround = false;
+      pCrouching = false;
       pJumpsLeft -= 1;
+      pJumpStretch = 0.16;
+      pLandSquash = 0;
       audioEngine.playJump();
       spawnParticles(pX, pY, "#e2e8f0", 7, 110);
     };
@@ -443,6 +452,7 @@ export function MashRemnant2DBattleModal({
       }
       pDashTimer = 0.22;
       pDashCooldown = 0.68;
+      pCrouching = false;
       pInvuln = Math.max(pInvuln, 0.24);
       audioEngine.playJump();
       spawnParticles(pX, pY - 38, "#fde047", 12, 160);
@@ -574,6 +584,8 @@ export function MashRemnant2DBattleModal({
       if (pInvuln > 0) pInvuln = Math.max(0, pInvuln - dt);
       if (pDashCooldown > 0) pDashCooldown = Math.max(0, pDashCooldown - dt);
       if (pAttackCooldown > 0) pAttackCooldown = Math.max(0, pAttackCooldown - dt);
+      if (pLandSquash > 0) pLandSquash = Math.max(0, pLandSquash - dt * 1.45);
+      if (pJumpStretch > 0) pJumpStretch = Math.max(0, pJumpStretch - dt * 1.25);
       if (pComboReset > 0) {
         pComboReset -= dt;
         if (pComboReset <= 0) pComboStep = 1;
@@ -601,16 +613,27 @@ export function MashRemnant2DBattleModal({
         // Player horizontal movement
         const moveLeft = keys.has("KeyA") || keys.has("ArrowLeft");
         const moveRight = keys.has("KeyD") || keys.has("ArrowRight");
+        const holdDown = keys.has("KeyS") || keys.has("ArrowDown");
         const dir = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+        const wasOnGround = pOnGround;
+        const prevVy = pVy;
 
         if (pDashTimer > 0) {
           pDashTimer -= dt;
+          pCrouching = false;
           pVx = pFacing * 790;
         } else {
-          pVx = dir * 355;
+          const wasCrouching = pCrouching;
+          pCrouching = pOnGround && holdDown;
+          if (!wasCrouching && pCrouching) {
+            spawnParticles(pX, pY, "#e2e8f0", 4, 85);
+          }
+          pVx = dir * (pCrouching ? 150 : 355);
           if (dir !== 0) {
-            pFacing = dir as 1 | -1;
-            pWalkPhase += dt * 13;
+            if (slashes.length === 0) {
+              pFacing = dir as 1 | -1;
+            }
+            pWalkPhase += dt * (pCrouching ? 9 : 13);
           }
         }
 
@@ -642,6 +665,10 @@ export function MashRemnant2DBattleModal({
           pVy = 0;
           pOnGround = true;
           pJumpsLeft = 2;
+        }
+        if (!wasOnGround && pOnGround && prevVy > 150) {
+          pLandSquash = Math.min(0.22, Math.max(0.1, prevVy * 0.00032));
+          spawnParticles(pX, pY, "#f1f5f9", 6, 110);
         }
 
         // Boss AI
@@ -680,12 +707,13 @@ export function MashRemnant2DBattleModal({
         }
 
         // Boss body contact hitbox
+        const pHitH = pCrouching ? 46 : 78;
         if (
           rectsOverlap(
             pX - 24,
-            pY - 78,
+            pY - pHitH,
             48,
-            78,
+            pHitH,
             bX - 84,
             bY - 165,
             168,
@@ -1008,47 +1036,80 @@ export function MashRemnant2DBattleModal({
       {
         const activeSlash = slashes[0];
         const isAttacking = Boolean(activeSlash);
+        const isDashing = pDashTimer > 0;
         const isMoving = Math.abs(pVx) > 20;
+        pCrouchBlend += ((pCrouching ? 1 : 0) - pCrouchBlend) * Math.min(1, dt * 18);
+        const renderFacing = activeSlash ? activeSlash.dir : pFacing;
         const pImg = isAttacking
           ? imgPlayerAttack
-          : !pOnGround
-            ? imgPlayerJump
-            : isMoving
-              ? imgPlayerWalk
-              : imgPlayerBase;
+          : isDashing
+            ? imgPlayerWalk
+            : !pOnGround
+              ? imgPlayerJump
+              : isMoving
+                ? imgPlayerWalk
+                : imgPlayerBase;
         if (pImg.complete && pImg.naturalWidth > 0) {
           ctx.save();
           if (pInvuln > 0 && Math.floor(now * 0.025) % 2 === 0) {
             ctx.globalAlpha = 0.45;
           }
-          const bounce = pOnGround && isMoving ? Math.abs(Math.sin(pWalkPhase)) * 6 : 0;
-          const runLean = pOnGround && isMoving ? 0.07 : 0;
-          const airTilt = !pOnGround ? Math.max(-0.14, Math.min(0.14, pVy * 0.00022)) : 0;
-          let sx = 1;
-          let sy = 1;
-          let rot = runLean + airTilt;
+          const crouchAmt = pCrouchBlend;
+          const bounce =
+            pOnGround && isMoving && !isDashing
+              ? Math.abs(Math.sin(pWalkPhase)) * (crouchAmt > 0.3 ? 3 : 6)
+              : 0;
+          const runLean = pOnGround && isMoving && !isDashing ? 0.07 : 0;
+          const airStretchX = !pOnGround ? (pVy < -40 ? -0.07 : pVy > 60 ? 0.05 : 0) : 0;
+          const airStretchY = !pOnGround ? (pVy < -40 ? 0.1 : pVy > 60 ? -0.05 : 0) : 0;
+          const airTilt = !pOnGround ? Math.max(-0.16, Math.min(0.18, pVy * 0.00024)) : 0;
+          let sx = 1 + pLandSquash - pJumpStretch * 0.65 + airStretchX + crouchAmt * 0.16;
+          let sy = 1 - pLandSquash * 0.85 + pJumpStretch + airStretchY - crouchAmt * 0.33;
+          let rot = runLean + airTilt + crouchAmt * 0.12;
           let lungeShift = 0;
+          if (isDashing) {
+            sx = 1.16;
+            sy = 0.88;
+            rot = 0.24;
+            lungeShift = renderFacing * 8;
+          }
           if (activeSlash) {
             if (activeSlash.comboStep === 3) {
-              lungeShift = pFacing * 18;
+              lungeShift = renderFacing * 18;
               rot = 0.14;
-              sx = 1.08;
-              sy = 0.94;
+              sx = 1.08 * (1 + crouchAmt * 0.1);
+              sy = 0.94 * (1 - crouchAmt * 0.25);
             } else {
-              lungeShift = pFacing * 10;
+              lungeShift = renderFacing * 10;
               rot = -0.06;
             }
           }
           const drawH = isAttacking ? (isBoy ? 92 : 86) : 88;
           const drawW = drawH * (pImg.naturalWidth / Math.max(1, pImg.naturalHeight));
           ctx.translate(pX + lungeShift, pY + 2 - bounce);
-          ctx.scale(pFacing * sx, sy);
+          ctx.scale(renderFacing * sx, sy);
           if (rot !== 0) ctx.rotate(rot);
+          if (isDashing) {
+            ctx.save();
+            ctx.strokeStyle = isBoy ? "rgba(253, 224, 71, 0.72)" : "rgba(251, 113, 133, 0.72)";
+            ctx.lineWidth = 2.4;
+            ctx.lineCap = "round";
+            for (let slIdx = 0; slIdx < 3; slIdx += 1) {
+              const ly = -drawH * (0.28 + slIdx * 0.24);
+              ctx.beginPath();
+              ctx.moveTo(-drawW * 0.42, ly);
+              ctx.lineTo(-drawW * 0.95 - slIdx * 10, ly);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
           ctx.imageSmoothingEnabled = false;
           ctx.shadowColor = isAttacking
             ? "rgba(253, 224, 71, 0.65)"
-            : "rgba(251, 191, 36, 0.42)";
-          ctx.shadowBlur = isAttacking ? 18 : 12;
+            : isDashing
+              ? "rgba(186, 230, 253, 0.75)"
+              : "rgba(251, 191, 36, 0.42)";
+          ctx.shadowBlur = isAttacking || isDashing ? 18 : 12;
           ctx.drawImage(pImg, -drawW / 2, -drawH, drawW, drawH);
           ctx.restore();
         }

@@ -414,46 +414,85 @@ export function SideScrollExpeditionModal({
   silentBossDefeatedRef.current = silentBossDefeated;
   const onUpdateTownQuestRef = useRef(onUpdateTownQuest);
   onUpdateTownQuestRef.current = onUpdateTownQuest;
+  const townQuestStateRef = useRef(townQuestState);
+  townQuestStateRef.current = townQuestState;
+  const gateRaidActiveRef = useRef(false);
+  const startGateRaidRef = useRef<(() => void) | null>(null);
+  const [letterTimerSec, setLetterTimerSec] = useState<number | null>(null);
+  const letterTimerRef = useRef<number | null>(null);
+  letterTimerRef.current = letterTimerSec;
+  const [bakeryOpen, setBakeryOpen] = useState(false);
+  const [bakeryHits, setBakeryHits] = useState(0);
+  const [bakeryMarker, setBakeryMarker] = useState(50);
+  const bakeryMarkerRef = useRef(50);
+  const [antiqueQuizOpen, setAntiqueQuizOpen] = useState(false);
+  const [antiqueFeedback, setAntiqueFeedback] = useState<string | null>(null);
+  const [targetPracticeActive, setTargetPracticeActive] = useState(false);
+  const targetPracticeActiveRef = useRef(false);
+  targetPracticeActiveRef.current = targetPracticeActive;
+  const targetHitMaskRef = useRef(0);
+  const [targetPracticeHits, setTargetPracticeHits] = useState(0);
+  const healPlayerFullRef = useRef<(() => void) | null>(null);
+
   const startNpcConversation = useCallback((npc: VillageNpcDef) => {
     audioEngine.playWoodTap();
     setActiveNpcDialog({ npc, lineIndex: 0 });
+    if (
+      npc.id === "npc-hunter-baron" &&
+      !townQuestStateRef.current.gateRaidCleared &&
+      !gateRaidActiveRef.current
+    ) {
+      startGateRaidRef.current?.();
+    }
     onUpdateTownQuestRef.current?.((prev) => {
-      if (npc.id === "npc-hunter-baron" && !prev.talkedBaron) {
-        return { ...prev, talkedBaron: true };
+      const next = { ...prev };
+      if (npc.id === "npc-hunter-baron" && !next.talkedBaron) {
+        next.talkedBaron = true;
       }
       if (
         (npc.id === "npc-peddler-gray" || npc.id === "npc-warrior-gar") &&
-        !prev.talkedMarketWitness
+        !next.talkedMarketWitness
       ) {
-        return { ...prev, talkedMarketWitness: true };
+        next.talkedMarketWitness = true;
+      }
+      if (npc.id === "npc-warrior-gar" && next.outerHuntedCount >= 2) {
+        next.warriorQuestDone = true;
       }
       if (
         (npc.id === "npc-grandma-martha" || npc.id === "npc-girl-ciel") &&
-        !prev.talkedSquareWitness
+        !next.talkedSquareWitness
       ) {
-        return { ...prev, talkedSquareWitness: true };
+        next.talkedSquareWitness = true;
       }
-      if (npc.id === "npc-gloves-simon" && !prev.talkedSimon) {
-        return { ...prev, talkedSimon: true };
+      if (npc.id === "npc-girl-ciel" && !next.bellCluesDone) {
+        next.bellCluesDone = true;
       }
-      if (npc.id === "npc-postman-wayne" && !prev.talkedPostman) {
-        return { ...prev, talkedPostman: true };
+      if (npc.id === "npc-gloves-simon" && !next.talkedSimon) {
+        next.talkedSimon = true;
+      }
+      if (npc.id === "npc-postman-wayne" && !next.talkedPostman) {
+        next.talkedPostman = true;
       }
       if (
         npc.id === "npc-healer-lena" &&
-        prev.talkedPostman &&
-        !prev.talkedHealerAfterPostman
+        next.talkedPostman &&
+        !next.talkedHealerAfterPostman
       ) {
-        return { ...prev, talkedHealerAfterPostman: true };
+        next.talkedHealerAfterPostman = true;
       }
       if (
         npc.id === "npc-boy-di" &&
-        prev.talkedPostman &&
-        !prev.talkedBoyAfterPostman
+        next.talkedPostman &&
+        !next.talkedBoyAfterPostman
       ) {
-        return { ...prev, talkedBoyAfterPostman: true };
+        next.talkedBoyAfterPostman = true;
       }
-      return prev;
+      if (letterTimerRef.current !== null && letterTimerRef.current > 0) {
+        if (npc.id === "npc-grandma-martha") next.letterStepMask |= 1;
+        if (npc.id === "npc-widow-irene") next.letterStepMask |= 2;
+        if (npc.id === "npc-watchman-roland") next.letterStepMask |= 4;
+      }
+      return next;
     });
   }, []);
   const startNpcConversationRef = useRef(startNpcConversation);
@@ -621,6 +660,22 @@ export function SideScrollExpeditionModal({
   const triggerPortal = useCallback(
     (portal: PortalDef) => {
       if (warpingRef.current) return;
+      if (gateRaidActiveRef.current) {
+        audioEngine.playStumble();
+        setBannerText("⚠ 村頭夜襲尚未結束！請先擊退所有來襲的未至者！");
+        return;
+      }
+      if (
+        route.id === "forest-crossroads" &&
+        portal.id === "fc-vt-next" &&
+        !townQuestStateRef.current.swordsmanDueled
+      ) {
+        audioEngine.playStumble();
+        setBannerText(
+          "🔒 北境城尾結界封印中！請先回「殘鐘祈願所」擊敗「負罪之劍・凱」才能前往雪林三岔路！",
+        );
+        return;
+      }
       warpingRef.current = true;
       virtualActionRef.current.left = false;
       virtualActionRef.current.right = false;
@@ -678,6 +733,54 @@ export function SideScrollExpeditionModal({
 
   const triggerPortalRef = useRef(triggerPortal);
   triggerPortalRef.current = triggerPortal;
+
+  useEffect(() => {
+    if (letterTimerSec === null) return;
+    if ((townQuestState.letterStepMask & 7) === 7) {
+      setLetterTimerSec(null);
+      audioEngine.playCompleteFanfare();
+      setBannerText("✉ 限時送信成功！瑪莎奶奶、艾琳與羅蘭都收到了家書！");
+      return;
+    }
+    if (letterTimerSec <= 0) {
+      setLetterTimerSec(null);
+      audioEngine.playStumble();
+      onUpdateTownQuestRef.current?.((prev) => ({
+        ...prev,
+        letterStepMask: 0,
+      }));
+      setBannerText("⏰ 送信時間到！請回舊市集街找郵差韋恩重新接取。");
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setLetterTimerSec((prev) => (prev !== null ? prev - 1 : null));
+    }, 1000);
+    return () => window.clearTimeout(id);
+  }, [letterTimerSec, townQuestState.letterStepMask]);
+
+  useEffect(() => {
+    if (!bakeryOpen) return;
+    let raf = 0;
+    let last = performance.now();
+    let dir = 1;
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      let next = bakeryMarkerRef.current + dir * 92 * dt;
+      if (next >= 100) {
+        next = 100 - (next - 100);
+        dir = -1;
+      } else if (next <= 0) {
+        next = -next;
+        dir = 1;
+      }
+      bakeryMarkerRef.current = next;
+      setBakeryMarker(next);
+      raf = window.requestAnimationFrame(step);
+    };
+    raf = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(raf);
+  }, [bakeryOpen]);
 
   const mapConfig = route.maps[mapIndex] ?? route.maps[0]!;
   const goldenBossRolledRef = useRef<boolean>(
@@ -1147,6 +1250,14 @@ export function SideScrollExpeditionModal({
       im.src = src;
       return im;
     });
+    const imgQuestTarget = new Image();
+    imgQuestTarget.src = SCENE_ASSETS.questTarget;
+    const imgQuestHerb = new Image();
+    imgQuestHerb.src = SCENE_ASSETS.questHerb;
+    const imgQuestBrazier = new Image();
+    imgQuestBrazier.src = SCENE_ASSETS.questBrazier;
+    const imgQuestCandle = new Image();
+    imgQuestCandle.src = SCENE_ASSETS.questCandle;
     const imgWhiteKingCrack = new Image();
     imgWhiteKingCrack.src = SCENE_ASSETS.whiteKingSlashCrack;
     const imgWhiteKingStar = new Image();
@@ -1230,6 +1341,7 @@ export function SideScrollExpeditionModal({
       w: 44,
       h: 74,
       facing: (effectiveSpawnX > cfg.worldWidth / 2 ? -1 : 1) as 1 | -1,
+      attackFacing: (effectiveSpawnX > cfg.worldWidth / 2 ? -1 : 1) as 1 | -1,
       grounded: true,
       coyoteTimer: 0,
       jumpBuffer: 0,
@@ -1244,6 +1356,8 @@ export function SideScrollExpeditionModal({
       dashTimer: 0,
       dashCooldown: 0,
       dashDir: 1 as 1 | -1,
+      crouching: false,
+      crouchBlend: 0,
       landSquash: 0,
       jumpStretch: 0,
       doubleJumpSpin: 0,
@@ -1576,17 +1690,18 @@ export function SideScrollExpeditionModal({
       }
       player.attackCooldown = 0.26;
       player.attackAnimTimer = 0.22;
+      player.attackFacing = player.facing;
       player.comboStep =
         player.comboResetTimer > 0 ? (player.comboStep + 1) % 3 : 0;
       player.comboResetTimer = 0.65;
       if (player.dashTimer <= 0) {
-        player.vx += player.facing * 120;
+        player.vx += player.attackFacing * 120;
       }
 
       const isFinisher = player.comboStep === 2;
       const slashRangeX = isFinisher ? 116 : 96;
-      const slashCenterX = player.x + player.facing * (slashRangeX * 0.52);
-      const slashCenterY = player.y - 40;
+      const slashCenterX = player.x + player.attackFacing * (slashRangeX * 0.52);
+      const slashCenterY = player.crouching ? player.y - 26 : player.y - 40;
 
       slashes.push({
         x: player.x + player.facing * 26,
@@ -1706,8 +1821,10 @@ export function SideScrollExpeditionModal({
       player.dashTimer = 0.17;
       player.dashCooldown = 0.72;
       player.dashDir = player.facing;
+      player.crouching = false;
       player.invuln = Math.max(player.invuln, 0.28);
       player.vy = 0;
+      emitSparks(player.x - player.dashDir * 10, player.y - 12, "#bae6fd", 8);
       audioEngine.playWoodTap();
     };
 
@@ -2343,6 +2460,69 @@ export function SideScrollExpeditionModal({
       }, 60);
     }
 
+    healPlayerFullRef.current = () => {
+      hpRef.current = MAX_HP;
+      setHp(MAX_HP);
+      audioEngine.playFindChime(3);
+      emitSparks(player.x, player.y - 36, "#4ade80", 20);
+    };
+
+    let gateRaidWave: 0 | 1 | 2 = 0;
+    const spawnGateRaidWave = (wave: 1 | 2) => {
+      gateRaidWave = wave;
+      const specs: Array<{ kind: "lanternWisp" | "wraith"; x: number; y: number }> =
+        wave === 1
+          ? [
+              { kind: "lanternWisp", x: 320, y: 310 },
+              { kind: "wraith", x: 640, y: 315 },
+              { kind: "lanternWisp", x: 960, y: 300 },
+            ]
+          : [
+              { kind: "wraith", x: 260, y: 315 },
+              { kind: "lanternWisp", x: 520, y: 290 },
+              { kind: "wraith", x: 840, y: 315 },
+              { kind: "lanternWisp", x: 1080, y: 305 },
+            ];
+      specs.forEach((sp, idx) => {
+        const mob = createEnemyInstance({
+          id: `gate-raid-${wave}-${idx}`,
+          kind: sp.kind,
+          x: sp.x,
+          y: sp.y,
+          patrolMin: 140,
+          patrolMax: cfg.worldWidth - 140,
+        });
+        enemies.push(mob);
+        spawnHitRing(sp.x, sp.y, 68, "#a855f7", 0.36, false);
+        emitSparks(sp.x, sp.y, "#c084fc", 14);
+      });
+    };
+
+    startGateRaidRef.current = () => {
+      if (rawCfg.id !== "fc-village-gate" || gateRaidActiveRef.current) return;
+      gateRaidActiveRef.current = true;
+      audioEngine.playDoorSlam();
+      triggerShake(7.5, 0.32);
+      spawnGateRaidWave(1);
+      setBannerText("🌙 午夜鐘聲低鳴——未至者正包抄村頭！擊退兩波來襲以守住大門！");
+    };
+
+    if (
+      rawCfg.id === "fc-village-tail" &&
+      townQuestStateRef.current.gateRaidCleared &&
+      !townQuestStateRef.current.tailKaiWitnessed
+    ) {
+      onUpdateTownQuestRef.current?.((prev) => ({
+        ...prev,
+        tailKaiWitnessed: true,
+      }));
+      spawnHitRing(640, cfg.groundY - 56, 150, "#fde047", 0.55, true);
+      emitSparks(640, cfg.groundY - 56, "#c084fc", 28);
+      setBannerText(
+        "⚔ 你趕到城尾時，凱已一劍斬散所有未至者！「想出村，就回『殘鐘祈願所』向我證明覺悟。」",
+      );
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
       if (
@@ -2435,8 +2615,51 @@ export function SideScrollExpeditionModal({
           });
         } else if (activeNpcLocal) {
           startNpcConversationRef.current(activeNpcLocal);
-        } else if (activePortalLocal) {
-          triggerPortalRef.current(activePortalLocal);
+        } else {
+          // Check interactive side-quest world props (Herbs in fc-1, Candles in fc-village-shrine)
+          let interactedProp = false;
+          if (rawCfg.id === "fc-1") {
+            const herbXs = [520, 1060, 1580];
+            for (let hi = 0; hi < herbXs.length; hi += 1) {
+              const bit = 1 << hi;
+              if (
+                !(townQuestStateRef.current.herbsMask & bit) &&
+                Math.abs(player.x - herbXs[hi]!) <= 78
+              ) {
+                interactedProp = true;
+                audioEngine.playFindChime(2);
+                emitSparks(herbXs[hi]!, cfg.groundY - 22, "#38bdf8", 18);
+                onUpdateTownQuestRef.current?.((prev) => ({
+                  ...prev,
+                  herbsMask: prev.herbsMask | bit,
+                }));
+                setBannerText("🌿 採集到「霜葉冰藍雪蓮」！交給鐘樓廣場的蕾娜可獲得免費治療。");
+                break;
+              }
+            }
+          } else if (rawCfg.id === "fc-village-shrine") {
+            const candleXs = [320, 960, 1480];
+            for (let ci = 0; ci < candleXs.length; ci += 1) {
+              const bit = 1 << ci;
+              if (
+                !(townQuestStateRef.current.candlesLitMask & bit) &&
+                Math.abs(player.x - candleXs[ci]!) <= 78
+              ) {
+                interactedProp = true;
+                audioEngine.playFindChime(2);
+                emitSparks(candleXs[ci]!, cfg.groundY - 38, "#fde047", 20);
+                onUpdateTownQuestRef.current?.((prev) => ({
+                  ...prev,
+                  candlesLitMask: prev.candlesLitMask | bit,
+                }));
+                setBannerText("🕯 點亮了殘鐘下的象牙冰燭！");
+                break;
+              }
+            }
+          }
+          if (!interactedProp && activePortalLocal) {
+            triggerPortalRef.current(activePortalLocal);
+          }
         }
       }
     };
@@ -2509,7 +2732,74 @@ export function SideScrollExpeditionModal({
       const rawDt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
       const t = now * 0.001;
-      const isNight = timeOfDayRef.current === "night";
+      const isNight =
+        timeOfDayRef.current === "night" || gateRaidActiveRef.current;
+
+      // Village Gate Night Raid Wave Progression
+      if (gateRaidActiveRef.current && rawCfg.id === "fc-village-gate") {
+        const raidAlive = enemies.some(
+          (e) => e.alive && e.id.startsWith("gate-raid-"),
+        );
+        if (!raidAlive) {
+          if (gateRaidWave === 1) {
+            spawnGateRaidWave(2);
+            setBannerText("⚠ 第二波未至者從雪霧中湧來了！守住村口！");
+          } else if (gateRaidWave === 2) {
+            gateRaidActiveRef.current = false;
+            gateRaidWave = 0;
+            audioEngine.playCompleteFanfare();
+            onUpdateTownQuestRef.current?.((prev) => ({
+              ...prev,
+              gateRaidCleared: true,
+              nightDefendedCount: Math.max(prev.nightDefendedCount, 3),
+            }));
+            setBannerText(
+              "★ 村頭守住了！不好，北境「城尾」的警鐘也響了——快穿過村莊去支援羅蘭！",
+            );
+          }
+        }
+      }
+
+      // Target Practice Minigame Hit Detection in fc-village-center
+      if (targetPracticeActiveRef.current && rawCfg.id === "fc-village-center") {
+        const targets = [
+          { x: 360, y: 470 },
+          { x: 620, y: 390 },
+          { x: 880, y: 470 },
+          { x: 1140, y: 390 },
+          { x: 1400, y: 470 },
+        ];
+        for (let ti = 0; ti < targets.length; ti += 1) {
+          const bit = 1 << ti;
+          if (targetHitMaskRef.current & bit) continue;
+          const tg = targets[ti]!;
+          const hitBySlash = slashes.some(
+            (sl) => Math.abs(sl.x - tg.x) <= 72 && Math.abs(sl.y - tg.y) <= 72,
+          );
+          const hitByBolt = bolts.some(
+            (b) => Math.hypot(b.x - tg.x, b.y - tg.y) <= 56,
+          );
+          if (hitBySlash || hitByBolt) {
+            targetHitMaskRef.current |= bit;
+            audioEngine.playFindChime(2);
+            spawnHitRing(tg.x, tg.y, 72, "#fb7185", 0.36, true);
+            emitSparks(tg.x, tg.y, "#fde047", 20);
+            const totalHit = [0, 1, 2, 3, 4].filter(
+              (k) => (targetHitMaskRef.current & (1 << k)) !== 0,
+            ).length;
+            setTargetPracticeHits(totalHit);
+            if (totalHit >= 5) {
+              setTargetPracticeActive(false);
+              audioEngine.playCompleteFanfare();
+              onUpdateTownQuestRef.current?.((prev) => ({
+                ...prev,
+                targetPracticeDone: true,
+              }));
+              setBannerText("🎯 太神準了！完成小迪的冰雪打靶練習！");
+            }
+          }
+        }
+      }
 
       if (isNight !== prevIsNight && !isGoldenBossArena) {
         prevIsNight = isNight;
@@ -2686,21 +2976,27 @@ export function SideScrollExpeditionModal({
         const prevVy = player.vy;
 
         if (isCutsceneLocked) {
+          player.crouching = false;
+          player.h = 74;
           player.vx = 0;
           player.vy += GRAVITY * dt;
           player.y += player.vy * dt;
         } else if (player.knockdownTimer > 0) {
+          player.crouching = false;
+          player.h = 74;
           player.vx *= Math.max(0, 1 - dt * (player.grounded ? 7.5 : 1.4));
           player.vy += GRAVITY * dt;
           player.x += player.vx * dt;
           player.y += player.vy * dt;
         } else if (player.dashTimer > 0) {
+          player.crouching = false;
+          player.h = 74;
           player.vx = player.dashDir * 780;
           player.vy = 0;
           ghosts.push({
             x: player.x,
             y: player.y,
-            facing: player.facing,
+            facing: player.dashDir,
             life: 0.18,
           });
         } else {
@@ -2720,9 +3016,20 @@ export function SideScrollExpeditionModal({
             dir += 1;
           }
 
+          const dropDown = keys.has("KeyS") || keys.has("ArrowDown");
+          const wasCrouching = player.crouching;
+          player.crouching = player.grounded && dropDown;
+          player.h = player.crouching ? 44 : 74;
+          if (!wasCrouching && player.crouching) {
+            emitSparks(player.x, player.y, "#e2e8f0", 5);
+          }
+
           if (dir !== 0) {
-            player.facing = dir > 0 ? 1 : -1;
-            player.vx += (dir * MOVE_SPEED - player.vx) * Math.min(1, dt * 16);
+            if (player.attackAnimTimer <= 0) {
+              player.facing = dir > 0 ? 1 : -1;
+            }
+            const targetSpeed = player.crouching ? MOVE_SPEED * 0.42 : MOVE_SPEED;
+            player.vx += (dir * targetSpeed - player.vx) * Math.min(1, dt * 16);
           } else {
             player.vx *= Math.pow(0.001, dt);
             if (Math.abs(player.vx) < 8) player.vx = 0;
@@ -2735,7 +3042,6 @@ export function SideScrollExpeditionModal({
             player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
           }
 
-          const dropDown = keys.has("KeyS") || keys.has("ArrowDown");
           if (player.jumpBuffer > 0) {
             if (dropDown && player.grounded && player.y < cfg.groundY - 4) {
               player.y += 10;
@@ -3776,7 +4082,7 @@ export function SideScrollExpeditionModal({
 
         if (
           Math.abs(player.x - en.x) <= (player.w + en.w) * 0.38 &&
-          Math.abs(player.y - 36 - (en.y - en.h * 0.5)) <= (player.h + en.h) * 0.38
+          Math.abs(player.y - player.h * 0.5 - (en.y - en.h * 0.5)) <= (player.h + en.h) * 0.38
         ) {
           damagePlayer(player.x >= en.x ? 1 : -1);
         }
@@ -3803,7 +4109,7 @@ export function SideScrollExpeditionModal({
                   ? 23
                   : 28;
         if (
-          Math.hypot(player.x - eb.x, player.y - 36 - eb.y) <= hitRadius
+          Math.hypot(player.x - eb.x, player.y - player.h * 0.5 - eb.y) <= hitRadius
         ) {
           damagePlayer(eb.vx >= 0 ? 1 : -1);
           emitSparks(eb.x, eb.y, "#fb923c", 12);
@@ -5882,6 +6188,98 @@ export function SideScrollExpeditionModal({
         ctx.fill();
         ctx.stroke();
         ctx.restore();
+      }
+
+      // Side-Quest Interactive World Props (Herbs, Candles, Watchman Brazier, Practice Targets)
+      if (rawCfg.id === "fc-1" && !townQuestStateRef.current.healerQuestDone) {
+        const herbXs = [520, 1060, 1580];
+        for (let hi = 0; hi < herbXs.length; hi += 1) {
+          if (townQuestStateRef.current.herbsMask & (1 << hi)) continue;
+          const hx = herbXs[hi]!;
+          const hy = cfg.groundY - 2;
+          ctx.save();
+          if (imgQuestHerb.complete && imgQuestHerb.naturalWidth > 0) {
+            ctx.shadowColor = "#38bdf8";
+            ctx.shadowBlur = 14;
+            ctx.drawImage(imgQuestHerb, hx - 26, hy - 48, 52, 52);
+          }
+          if (Math.abs(player.x - hx) <= 78) {
+            ctx.font = 'bold 12px "Noto Serif TC", serif';
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#bae6fd";
+            ctx.fillText("[E] 採集冰藍雪蓮", hx, hy - 56);
+          }
+          ctx.restore();
+        }
+      } else if (rawCfg.id === "fc-village-shrine") {
+        const candleXs = [320, 960, 1480];
+        for (let ci = 0; ci < candleXs.length; ci += 1) {
+          const lit = (townQuestStateRef.current.candlesLitMask & (1 << ci)) !== 0;
+          const cx = candleXs[ci]!;
+          const cy = cfg.groundY - 2;
+          ctx.save();
+          if (imgQuestCandle.complete && imgQuestCandle.naturalWidth > 0) {
+            ctx.shadowColor = lit ? "#fde047" : "#94a3b8";
+            ctx.shadowBlur = lit ? 18 : 6;
+            ctx.drawImage(imgQuestCandle, cx - 22, cy - 52, 44, 52);
+          }
+          if (lit) {
+            const fg = ctx.createRadialGradient(cx, cy - 52, 2, cx, cy - 52, 24);
+            fg.addColorStop(0, "rgba(255,255,255,0.95)");
+            fg.addColorStop(0.45, "rgba(253,224,71,0.75)");
+            fg.addColorStop(1, "rgba(251,146,60,0)");
+            ctx.fillStyle = fg;
+            ctx.beginPath();
+            ctx.arc(cx, cy - 52, 24, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (Math.abs(player.x - cx) <= 78) {
+            ctx.font = 'bold 12px "Noto Serif TC", serif';
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#fef08a";
+            ctx.fillText("[E] 點亮祈願燭火", cx, cy - 60);
+          }
+          ctx.restore();
+        }
+      } else if (rawCfg.id === "fc-village-tail") {
+        const bx = 560;
+        const by = cfg.groundY - 2;
+        const lit = townQuestStateRef.current.nightDefendedCount >= 3;
+        ctx.save();
+        if (imgQuestBrazier.complete && imgQuestBrazier.naturalWidth > 0) {
+          ctx.shadowColor = lit ? "#fb923c" : "#64748b";
+          ctx.shadowBlur = lit ? 22 : 6;
+          ctx.drawImage(imgQuestBrazier, bx - 34, by - 76, 68, 76);
+        }
+        if (lit) {
+          const fg = ctx.createRadialGradient(bx, by - 72, 4, bx, by - 72, 34);
+          fg.addColorStop(0, "rgba(255,255,255,0.95)");
+          fg.addColorStop(0.4, "rgba(251,146,60,0.8)");
+          fg.addColorStop(1, "rgba(234,88,12,0)");
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.arc(bx, by - 72, 34, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (rawCfg.id === "fc-village-center" && targetPracticeActiveRef.current) {
+        const targets = [
+          { x: 360, y: 470 },
+          { x: 620, y: 390 },
+          { x: 880, y: 470 },
+          { x: 1140, y: 390 },
+          { x: 1400, y: 470 },
+        ];
+        for (let ti = 0; ti < targets.length; ti += 1) {
+          if (targetHitMaskRef.current & (1 << ti)) continue;
+          const tg = targets[ti]!;
+          ctx.save();
+          if (imgQuestTarget.complete && imgQuestTarget.naturalWidth > 0) {
+            ctx.shadowColor = "#fb7185";
+            ctx.shadowBlur = 14;
+            ctx.drawImage(imgQuestTarget, tg.x - 32, tg.y - 32, 64, 64);
+          }
+          ctx.restore();
+        }
       }
 
       // 3. Animated Winter Wood-Spirit Portals (12-frame AVIF sprite sheet)
@@ -8863,36 +9261,43 @@ export function SideScrollExpeditionModal({
           : idleSprite);
 
       const isKnockedDown = player.knockdownTimer > 0;
+      const isDashing = player.dashTimer > 0 && !isKnockedDown;
       const isAttacking = player.attackAnimTimer > 0 && !isKnockedDown;
       const isRunning = player.grounded && Math.abs(player.vx) > 28 && !isKnockedDown;
+      player.crouchBlend += ((player.crouching ? 1 : 0) - player.crouchBlend) * Math.min(1, rawDt * 18);
+      const renderFacing = isAttacking ? player.attackFacing : isDashing ? player.dashDir : player.facing;
       const activePlayerSprite = isKnockedDown
         ? knockdownSprite
         : isAttacking
           ? attackSprite
-          : !player.grounded
-            ? jumpSprite
-            : isRunning && Math.sin(player.walkPhase) >= 0
-              ? walkSprite
-              : idleSprite;
+          : isDashing
+            ? walkSprite
+            : !player.grounded
+              ? jumpSprite
+              : isRunning && Math.sin(player.walkPhase) >= 0
+                ? walkSprite
+                : idleSprite;
 
       for (const g of ghosts) {
-        if (!walkSprite) continue;
+        const ghostSprite = attackSprite ?? walkSprite;
+        if (!ghostSprite) continue;
         const sw =
-          walkSprite instanceof HTMLCanvasElement
-            ? walkSprite.width
-            : walkSprite.naturalWidth;
+          ghostSprite instanceof HTMLCanvasElement
+            ? ghostSprite.width
+            : ghostSprite.naturalWidth;
         const sh =
-          walkSprite instanceof HTMLCanvasElement
-            ? walkSprite.height
-            : walkSprite.naturalHeight;
+          ghostSprite instanceof HTMLCanvasElement
+            ? ghostSprite.height
+            : ghostSprite.naturalHeight;
         const drawH = 88;
         const drawW = drawH * (sw / Math.max(1, sh));
         ctx.save();
-        ctx.globalAlpha = (g.life / 0.18) * 0.42;
+        ctx.globalAlpha = (g.life / 0.18) * 0.45;
         ctx.translate(g.x, g.y + 2);
-        ctx.scale(g.facing, 1);
+        ctx.scale(g.facing * 1.12, 0.9);
+        ctx.rotate(0.2);
         ctx.filter = "brightness(1.6) sepia(0.8) hue-rotate(-10deg)";
-        ctx.drawImage(walkSprite, -drawW / 2, -drawH, drawW, drawH);
+        ctx.drawImage(ghostSprite, -drawW / 2, -drawH, drawW, drawH);
         ctx.restore();
       }
 
@@ -8908,7 +9313,7 @@ export function SideScrollExpeditionModal({
           ctx.ellipse(
             player.x,
             player.grounded ? player.y + 2 : cfg.groundY + 2,
-            24 * shadowScale,
+            24 * shadowScale * (1 + player.crouchBlend * 0.18),
             7 * shadowScale,
             0,
             0,
@@ -8916,45 +9321,83 @@ export function SideScrollExpeditionModal({
           );
           ctx.fill();
 
+          const crouchAmt = player.crouchBlend;
           const bounce =
-            isRunning && !isAttacking
-              ? Math.abs(Math.sin(player.walkPhase)) * 6.5
+            isRunning && !isAttacking && !isDashing
+              ? Math.abs(Math.sin(player.walkPhase)) * (crouchAmt > 0.3 ? 3.2 : 6.5)
               : 0;
           const runLean =
-            isRunning && !isAttacking
+            isRunning && !isAttacking && !isDashing
               ? 0.085 + Math.sin(player.walkPhase * 2) * 0.025
               : 0;
+          const airStretchX =
+            !player.grounded && !isAttacking && !isDashing
+              ? player.vy < -40
+                ? -0.07
+                : player.vy > 60
+                  ? 0.05
+                  : 0
+              : 0;
+          const airStretchY =
+            !player.grounded && !isAttacking && !isDashing
+              ? player.vy < -40
+                ? 0.1
+                : player.vy > 60
+                  ? -0.05
+                  : 0
+              : 0;
           const airTilt =
-            !player.grounded && !isAttacking
-              ? Math.max(-0.16, Math.min(0.18, player.vy * 0.00024))
+            !player.grounded && !isAttacking && !isDashing
+              ? Math.max(-0.18, Math.min(0.2, player.vy * 0.00026))
               : 0;
           const breath =
-            !isRunning && player.grounded && !isAttacking
+            !isRunning && player.grounded && !isAttacking && !isDashing
               ? Math.sin(t * 2.8) * 0.024
               : 0;
           const strideScale =
-            isRunning && !isAttacking
+            isRunning && !isAttacking && !isDashing
               ? Math.sin(player.walkPhase * 2) * 0.04
               : 0;
 
-          let sx = 1 - breath * 0.65 + player.landSquash - player.jumpStretch * 0.65 + strideScale * 0.4;
-          let sy = 1 + breath - player.landSquash * 0.85 + player.jumpStretch - strideScale * 0.4;
-          let rot = runLean + airTilt;
+          let sx =
+            1 -
+            breath * 0.65 +
+            player.landSquash -
+            player.jumpStretch * 0.65 +
+            strideScale * 0.4 +
+            airStretchX +
+            crouchAmt * 0.16;
+          let sy =
+            1 +
+            breath -
+            player.landSquash * 0.85 +
+            player.jumpStretch -
+            strideScale * 0.4 +
+            airStretchY -
+            crouchAmt * 0.33;
+          let rot = runLean + airTilt + crouchAmt * 0.12;
           let lungeShift = 0;
           let attackLift = 0;
 
+          if (isDashing) {
+            sx = 1.16;
+            sy = 0.88;
+            rot = 0.24;
+            lungeShift = renderFacing * 8;
+          }
+
           if (isAttacking) {
             if (player.comboStep === 2) {
-              lungeShift = player.facing * 22;
+              lungeShift = renderFacing * 22;
               rot = 0.16;
-              sx = 1.09;
-              sy = 0.93;
+              sx = 1.09 * (1 + crouchAmt * 0.1);
+              sy = 0.93 * (1 - crouchAmt * 0.25);
             } else if (player.comboStep === 1) {
-              lungeShift = player.facing * 15;
+              lungeShift = renderFacing * 15;
               rot = -0.1;
-              attackLift = 6;
+              attackLift = crouchAmt > 0.3 ? 2 : 6;
             } else {
-              lungeShift = player.facing * 12;
+              lungeShift = renderFacing * 12;
               rot = 0.08;
             }
           }
@@ -8977,7 +9420,7 @@ export function SideScrollExpeditionModal({
                 : 88;
             const drawW = drawH * (sw / Math.max(1, sh));
             ctx.translate(player.x + lungeShift, player.y + 2 - bounce - attackLift);
-            ctx.scale(player.facing * sx, sy);
+            ctx.scale(renderFacing * sx, sy);
             if (!isKnockedDown && player.doubleJumpSpin > 0 && !isAttacking) {
               ctx.translate(0, -drawH * 0.5);
               ctx.rotate(-player.doubleJumpSpin);
@@ -8985,11 +9428,30 @@ export function SideScrollExpeditionModal({
             } else if (!isKnockedDown && rot !== 0) {
               ctx.rotate(rot);
             }
+            if (isDashing) {
+              ctx.save();
+              ctx.strokeStyle =
+                playerGender === "girl"
+                  ? "rgba(251, 113, 133, 0.72)"
+                  : "rgba(253, 224, 71, 0.72)";
+              ctx.lineWidth = 2.4;
+              ctx.lineCap = "round";
+              for (let slIdx = 0; slIdx < 3; slIdx += 1) {
+                const ly = -drawH * (0.28 + slIdx * 0.24);
+                ctx.beginPath();
+                ctx.moveTo(-drawW * 0.42, ly);
+                ctx.lineTo(-drawW * 0.95 - slIdx * 10, ly);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
             ctx.imageSmoothingEnabled = false;
             ctx.shadowColor = isAttacking
               ? "rgba(253, 224, 71, 0.65)"
-              : "rgba(251, 191, 36, 0.45)";
-            ctx.shadowBlur = isAttacking ? 18 : 12;
+              : isDashing
+                ? "rgba(186, 230, 253, 0.75)"
+                : "rgba(251, 191, 36, 0.45)";
+            ctx.shadowBlur = isAttacking || isDashing ? 18 : 12;
             ctx.drawImage(activePlayerSprite, -drawW / 2, -drawH, drawW, drawH);
           }
           ctx.restore();
@@ -9636,6 +10098,98 @@ export function SideScrollExpeditionModal({
                     ‹ 上一句
                   </button>
                 )}
+                {activeNpcDialog.npc.id === "npc-grandma-martha" &&
+                  !townQuestState.bakeryDone && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playWoodTap();
+                        setActiveNpcDialog(null);
+                        setBakeryHits(0);
+                        bakeryMarkerRef.current = 15;
+                        setBakeryOpen(true);
+                      }}
+                      className="cursor-pointer rounded-xl border border-amber-300/65 bg-amber-600/80 px-3 py-2 text-xs font-bold text-white shadow transition hover:bg-amber-500 sm:text-sm"
+                    >
+                      🍞 幫忙烤雪麥麵包（節奏）
+                    </button>
+                  )}
+                {activeNpcDialog.npc.id === "npc-peddler-gray" &&
+                  !townQuestState.antiqueQuizDone && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playWoodTap();
+                        setActiveNpcDialog(null);
+                        setAntiqueFeedback(null);
+                        setAntiqueQuizOpen(true);
+                      }}
+                      className="cursor-pointer rounded-xl border border-sky-300/65 bg-sky-700/85 px-3 py-2 text-xs font-bold text-white shadow transition hover:bg-sky-600 sm:text-sm"
+                    >
+                      🔍 鑑定七曜古物（三選一）
+                    </button>
+                  )}
+                {activeNpcDialog.npc.id === "npc-boy-di" &&
+                  !townQuestState.targetPracticeDone &&
+                  !targetPracticeActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playWoodTap();
+                        setActiveNpcDialog(null);
+                        targetHitMaskRef.current = 0;
+                        setTargetPracticeHits(0);
+                        setTargetPracticeActive(true);
+                        setBannerText("🎯 冰雪打靶開始！用攻擊或火球／楓葉擊碎廣場上 5 個紅心雪靶！");
+                        canvasRef.current?.focus();
+                      }}
+                      className="cursor-pointer rounded-xl border border-rose-300/65 bg-rose-700/85 px-3 py-2 text-xs font-bold text-white shadow transition hover:bg-rose-600 sm:text-sm"
+                    >
+                      🎯 挑戰冰雪打靶
+                    </button>
+                  )}
+                {activeNpcDialog.npc.id === "npc-postman-wayne" &&
+                  (townQuestState.letterStepMask & 7) !== 7 &&
+                  letterTimerSec === null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        audioEngine.playWoodTap();
+                        setActiveNpcDialog(null);
+                        onUpdateTownQuestRef.current?.((prev) => ({
+                          ...prev,
+                          talkedPostman: true,
+                          letterStepMask: 0,
+                        }));
+                        setLetterTimerSec(35);
+                        setBannerText("✉ 35 秒緊急送信開始！依序交談：瑪莎奶奶（廣場）→ 艾琳（祈願所）→ 羅蘭（城尾）！");
+                        canvasRef.current?.focus();
+                      }}
+                      className="cursor-pointer rounded-xl border border-amber-300/65 bg-amber-700/85 px-3 py-2 text-xs font-bold text-white shadow transition hover:bg-amber-600 sm:text-sm"
+                    >
+                      ✉ 接下 35 秒緊急送信
+                    </button>
+                  )}
+                {activeNpcDialog.npc.id === "npc-healer-lena" &&
+                  ((townQuestState.herbsMask & 7) === 7 ||
+                    townQuestState.healerQuestDone) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveNpcDialog(null);
+                        onUpdateTownQuestRef.current?.((prev) => ({
+                          ...prev,
+                          healerQuestDone: true,
+                        }));
+                        healPlayerFullRef.current?.();
+                        setBannerText("🌿 蕾娜為你調配了雪蓮藥劑，體力已完全回復！");
+                        canvasRef.current?.focus();
+                      }}
+                      className="cursor-pointer rounded-xl border border-emerald-300/65 bg-emerald-700/85 px-3 py-2 text-xs font-bold text-white shadow transition hover:bg-emerald-600 sm:text-sm"
+                    >
+                      🌿 免費治療回滿體力
+                    </button>
+                  )}
                 {activeNpcDialog.npc.isHiddenBossTrigger &&
                 !isDismissive &&
                 activeNpcDialog.lineIndex + 1 >= activeLines.length &&
@@ -10174,6 +10728,193 @@ export function SideScrollExpeditionModal({
               </div>
             );
           })()}
+
+          {/* Postman 35s Delivery Timer & Target Practice HUD Pills */}
+          {(letterTimerSec !== null || targetPracticeActive) && (
+            <div className="pointer-events-none absolute right-3 top-3 z-30 flex flex-col items-end gap-2">
+              {letterTimerSec !== null && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-300/65 bg-bark/90 px-3 py-1.5 text-xs font-bold text-amber-100 shadow-lg">
+                  <img
+                    src={SCENE_ASSETS.questLetter}
+                    alt="家書"
+                    className="size-6 object-contain"
+                  />
+                  <span>
+                    緊急送信：{letterTimerSec}s（
+                    {((townQuestState.letterStepMask & 1) ? 1 : 0) +
+                      ((townQuestState.letterStepMask & 2) ? 1 : 0) +
+                      ((townQuestState.letterStepMask & 4) ? 1 : 0)}
+                    /3）
+                  </span>
+                </div>
+              )}
+              {targetPracticeActive && (
+                <div className="flex items-center gap-2 rounded-xl border border-rose-300/65 bg-bark/90 px-3 py-1.5 text-xs font-bold text-rose-100 shadow-lg">
+                  <img
+                    src={SCENE_ASSETS.questTarget}
+                    alt="雪靶"
+                    className="size-6 object-contain"
+                  />
+                  <span>擊破紅心雪靶：{targetPracticeHits}/5</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Grandma Martha Bakery Timing Minigame */}
+          {bakeryOpen && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+            >
+              <div className="flex w-full max-w-sm flex-col items-center rounded-2xl border-2 border-amber-300/70 bg-bark/95 p-5 text-center text-parchment shadow-2xl">
+                <img
+                  src={SCENE_ASSETS.questBread}
+                  alt="雪花烤麥香麵包"
+                  className="size-20 object-contain drop-shadow"
+                />
+                <h4 className="mt-2 font-serif-story text-lg font-bold text-amber-glow">
+                  爐火烤麵包節奏（{bakeryHits}/3）
+                </h4>
+                <p className="mt-1 text-xs text-parchment/80">
+                  指針進入中央金黃烤區時點擊「翻面烘焙！」
+                </p>
+                <div className="relative mt-4 h-6 w-full overflow-hidden rounded-full border border-white/25 bg-black/60">
+                  <div
+                    style={{ left: "35%", width: "30%" }}
+                    className="absolute inset-y-0 rounded-full border border-amber-200 bg-amber-400/55"
+                  />
+                  <div
+                    style={{ left: `${bakeryMarker}%` }}
+                    className="absolute inset-y-0 w-2 -translate-x-1/2 rounded-full bg-white shadow-[0_0_8px_#fff]"
+                  />
+                </div>
+                <div className="mt-4 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (bakeryMarker >= 33 && bakeryMarker <= 67) {
+                        const next = bakeryHits + 1;
+                        audioEngine.playFindChime(next + 1);
+                        if (next >= 3) {
+                          setBakeryOpen(false);
+                          onUpdateTownQuestRef.current?.((prev) => ({
+                            ...prev,
+                            bakeryDone: true,
+                          }));
+                          healPlayerFullRef.current?.();
+                          setBannerText("🍞 香噴噴的雪花麥香麵包出爐了！體力已完全回復！");
+                          canvasRef.current?.focus();
+                        } else {
+                          setBakeryHits(next);
+                        }
+                      } else {
+                        audioEngine.playStumble();
+                      }
+                    }}
+                    className="cursor-pointer rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-bark shadow hover:bg-amber-400 sm:text-sm"
+                  >
+                    🔥 翻面烘焙！
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBakeryOpen(false);
+                      canvasRef.current?.focus();
+                    }}
+                    className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-parchment hover:bg-white/20"
+                  >
+                    離開
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Peddler Gray Antique Quiz Modal */}
+          {antiqueQuizOpen && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+            >
+              <div className="flex w-full max-w-lg flex-col items-center rounded-2xl border-2 border-sky-300/65 bg-bark/95 p-5 text-center text-parchment shadow-2xl">
+                <h4 className="font-serif-story text-lg font-bold text-amber-glow">
+                  格雷的古物鑑定：哪一件才是「七曜騎士團」的真品徽記？
+                </h4>
+                <div className="mt-4 grid w-full grid-cols-3 gap-3">
+                  {[
+                    {
+                      id: "watch",
+                      label: "裂痕古董懷錶殼",
+                      src: SCENE_ASSETS.questWatch,
+                      correct: false,
+                    },
+                    {
+                      id: "emblem",
+                      label: "七光騎士銀翼徽章",
+                      src: SCENE_ASSETS.questEmblem,
+                      correct: true,
+                    },
+                    {
+                      id: "bell",
+                      label: "青鏽裂口古銅鐘",
+                      src: SCENE_ASSETS.questBell,
+                      correct: false,
+                    },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (item.correct) {
+                          audioEngine.playCompleteFanfare();
+                          setAntiqueQuizOpen(false);
+                          onUpdateTownQuestRef.current?.((prev) => ({
+                            ...prev,
+                            antiqueQuizDone: true,
+                          }));
+                          setBannerText(
+                            "🔍 鑑定成功！這枚「七光騎士銀翼徽章」正是凱昔日所屬騎士團的遺物！",
+                          );
+                          canvasRef.current?.focus();
+                        } else {
+                          audioEngine.playStumble();
+                          setAntiqueFeedback(
+                            `「${item.label}」看起來只是受損的舊物，再仔細看看提示（七曜／銀翼）吧！`,
+                          );
+                        }
+                      }}
+                      className="flex cursor-pointer flex-col items-center rounded-xl border border-white/20 bg-white/8 p-3 transition hover:border-amber-300 hover:bg-white/15"
+                    >
+                      <img
+                        src={item.src}
+                        alt={item.label}
+                        className="size-20 object-contain drop-shadow"
+                      />
+                      <span className="mt-2 text-xs font-bold text-parchment">
+                        {item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {antiqueFeedback && (
+                  <p className="mt-3 text-xs font-semibold text-rose-300">
+                    {antiqueFeedback}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAntiqueQuizOpen(false);
+                    canvasRef.current?.focus();
+                  }}
+                  className="mt-4 cursor-pointer rounded-xl border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-semibold text-parchment hover:bg-white/20"
+                >
+                  暫時離開
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Kai Defeat Story Cutscene (戰勝凱後的劇情演出，不傳送離開地圖) */}
           {silentBossDefeatStep !== null && (() => {
