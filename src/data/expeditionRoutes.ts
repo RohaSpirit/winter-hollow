@@ -43,6 +43,7 @@ export interface EnemySpawnDef {
 export type PortalTarget =
   | { kind: "exit-a" }
   | { kind: "exit-b" }
+  | { kind: "tavern" }
   | { kind: "map"; mapIndex: number; spawnX: number };
 
 export interface VillageBuildingDef {
@@ -295,6 +296,15 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
             variant: "village",
             target: { kind: "map", mapIndex: 3, spawnX: 195 },
           },
+          {
+            id: "fc-vm-tavern",
+            x: 1030,
+            y: 530,
+            label: "🍺 進入：霜鐘酒館（爐邊牌室）",
+            accent: "gold",
+            variant: "village",
+            target: { kind: "tavern" },
+          },
         ],
         npcs: [
           {
@@ -316,7 +326,7 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
             name: "舊市集商販・格雷",
             role: "市集帳房",
             sprite: SCENE_ASSETS.npcVillagerPeddler,
-            x: 960,
+            x: 780,
             y: 530,
             facing: -1,
             isHiddenLore: true,
@@ -337,7 +347,7 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
             isHiddenLore: true,
             lines: [
               "「別盯著這把斷劍看……它是在祈願所的鐘聲碎裂那一刻被斬斷的。」",
-              "「當年村裡花錢請來的那個兜帽魔劍士對馬羅下死手時，我明明就在旁邊，卻連拔劍阻止的勇氣都沒有。」",
+              "「當年長老們哭求前來庇護村子的那位兜帽劍士對馬羅下死手時，我明明就在旁邊，卻連拔劍阻止的勇氣都沒有。」",
               "「他現在還站在前方的殘鐘祈願所裡……若你敢靠近他，千萬別輕敵。」",
             ],
           },

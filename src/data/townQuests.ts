@@ -20,6 +20,7 @@ export interface TownQuestState {
   candlesLitMask: number; // 3 bits in fc-village-shrine
   warriorQuestDone: boolean;
   bellCluesDone: boolean;
+  tavernCardWins?: number;
 }
 
 export const INITIAL_TOWN_QUEST_STATE: TownQuestState = {
@@ -215,6 +216,15 @@ export function getTownSideQuestSummaries(
         ? "已完成（揭露永夜停擺真相）"
         : "於「鐘樓廣場」與希兒對話探索鐘聲秘密",
       completed: q.bellCluesDone,
+    },
+    {
+      id: "sq-tavern-cards",
+      title: "霜鐘酒館・曜雪弈對決",
+      progressText:
+        (q.tavernCardWins ?? 0) > 0
+          ? `已獲勝 ${q.tavernCardWins} 局（七曜牌藝精進中）`
+          : "於「舊市集街」旅店門口進入霜鐘酒館挑戰《曜雪弈》",
+      completed: (q.tavernCardWins ?? 0) > 0,
     },
   ];
 }

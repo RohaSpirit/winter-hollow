@@ -24,8 +24,8 @@ import {
   type TownQuestState,
 } from "@/data/townQuests";
 import { SCENE_ASSETS } from "@/data/sceneData";
+import { SevenfoldThawModal } from "@/components/SevenfoldThawModal";
 import { audioEngine } from "@/lib/audio";
-import { CUTSCENE_16_9_SHELL_CLASS } from "@/lib/modalLayout";
 import type { PlayerGender, SceneId, TimeOfDay } from "@/types";
 
 interface SideScrollExpeditionModalProps {
@@ -409,7 +409,8 @@ export function SideScrollExpeditionModal({
   const [silentBossDefeated, setSilentBossDefeated] = useState(
     Boolean(townQuestState.swordsmanDueled),
   );
-  const [questPanelOpen, setQuestPanelOpen] = useState(true);
+  const [questPanelOpen, setQuestPanelOpen] = useState(false);
+  const [showControlsHelp, setShowControlsHelp] = useState(false);
   const silentBossDefeatedRef = useRef(silentBossDefeated);
   silentBossDefeatedRef.current = silentBossDefeated;
   const onUpdateTownQuestRef = useRef(onUpdateTownQuest);
@@ -426,6 +427,7 @@ export function SideScrollExpeditionModal({
   const [bakeryMarker, setBakeryMarker] = useState(50);
   const bakeryMarkerRef = useRef(50);
   const [antiqueQuizOpen, setAntiqueQuizOpen] = useState(false);
+  const [tavernCardOpen, setTavernCardOpen] = useState(false);
   const [antiqueFeedback, setAntiqueFeedback] = useState<string | null>(null);
   const [targetPracticeActive, setTargetPracticeActive] = useState(false);
   const targetPracticeActiveRef = useRef(false);
@@ -674,6 +676,14 @@ export function SideScrollExpeditionModal({
         setBannerText(
           "🔒 北境城尾結界封印中！請先回「殘鐘祈願所」擊敗「負罪之劍・凱」才能前往雪林三岔路！",
         );
+        return;
+      }
+      if (portal.target.kind === "tavern") {
+        audioEngine.playWoodTap();
+        virtualActionRef.current.left = false;
+        virtualActionRef.current.right = false;
+        setActiveNpcDialog(null);
+        setTavernCardOpen(true);
         return;
       }
       warpingRef.current = true;
@@ -2549,6 +2559,13 @@ export function SideScrollExpeditionModal({
         e.preventDefault();
       }
       keys.add(code);
+
+      if (code === "Escape" && !e.repeat && activeNpcDialogRef.current) {
+        e.preventDefault();
+        audioEngine.playWoodTap();
+        setActiveNpcDialog(null);
+        return;
+      }
 
       if (
         bossCutsceneTargetX === null &&
@@ -10256,7 +10273,7 @@ export function SideScrollExpeditionModal({
       className="fixed inset-0 z-[66] flex items-center justify-center overflow-y-auto bg-[#050811]/94 p-1.5 backdrop-blur-sm sm:p-4"
     >
       <div
-        className={`relative my-auto flex ${CUTSCENE_16_9_SHELL_CLASS} flex-col overflow-hidden rounded-2xl border border-frost/40 bg-[#0b1220] shadow-[0_28px_90px_rgba(0,0,0,0.9)] sm:rounded-3xl ${
+        className={`relative my-auto flex w-full max-w-[min(97vw,max(320px,calc((100dvh-4.5rem)*16/9)))] flex-col overflow-hidden rounded-2xl border border-frost/40 bg-[#0b1220] shadow-[0_28px_90px_rgba(0,0,0,0.9)] sm:rounded-3xl ${
           bossScreenQuake ? "animate-boss-quake" : ""
         }`}
       >
@@ -10293,6 +10310,20 @@ export function SideScrollExpeditionModal({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setShowControlsHelp((v) => !v);
+              }}
+              className={`cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                showControlsHelp
+                  ? "border-amber-300/60 bg-amber-500/25 text-amber-200"
+                  : "border-white/20 bg-white/10 text-parchment/85 hover:bg-white/20"
+              }`}
+            >
+              ? 操作說明
+            </button>
             <button
               type="button"
               onClick={(e) => {
@@ -10354,15 +10385,27 @@ export function SideScrollExpeditionModal({
             (() => {
               const mainQ = getTownMainQuestSummary(townQuestState);
               const sideQs = getTownSideQuestSummaries(townQuestState);
+              const sideDoneCount = sideQs.filter((s) => s.completed).length;
               return (
-                <div className="absolute top-3 left-3 z-20 max-w-xs rounded-xl border border-amber-300/35 bg-[#09111f]/86 text-parchment shadow-lg backdrop-blur-xs">
+                <div
+                  className={`absolute top-2.5 left-2.5 z-20 rounded-xl border border-amber-300/35 bg-[#09111f]/88 text-parchment shadow-lg backdrop-blur-xs sm:top-3 sm:left-3 ${
+                    questPanelOpen ? "w-[min(92vw,28rem)]" : "max-w-[18rem]"
+                  }`}
+                >
                   <button
                     type="button"
-                    onClick={() => setQuestPanelOpen((v) => !v)}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setQuestPanelOpen((v) => !v);
+                    }}
                     className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left text-[11px] font-bold tracking-wider text-amber-200"
                   >
-                    <span>✦ 霜鐘村主線＆支線</span>
-                    <span className="text-parchment/60">
+                    <span className="truncate">
+                      {questPanelOpen
+                        ? `✦ 霜鐘村任務（支線 ${sideDoneCount}/${sideQs.length}）`
+                        : `✦ ${mainQ.stepLabel}`}
+                    </span>
+                    <span className="shrink-0 text-parchment/60">
                       {questPanelOpen ? "▾" : "▸"}
                     </span>
                   </button>
@@ -10379,7 +10422,7 @@ export function SideScrollExpeditionModal({
                           {mainQ.detail}
                         </p>
                       </div>
-                      <div className="space-y-1 border-t border-white/10 pt-1.5">
+                      <div className="grid grid-cols-1 gap-x-3 gap-y-1 border-t border-white/10 pt-1.5 sm:grid-cols-2">
                         {sideQs.map((sq) => (
                           <div key={sq.id} className="leading-snug">
                             <span
@@ -10831,6 +10874,28 @@ export function SideScrollExpeditionModal({
             </div>
           )}
 
+          {/* Frostbell Tavern Card Game Modal */}
+          {tavernCardOpen && (
+            <SevenfoldThawModal
+              onClose={() => {
+                setTavernCardOpen(false);
+                canvasRef.current?.focus();
+              }}
+              onMatchWin={(difficulty) => {
+                onUpdateTownQuestRef.current?.((prev) => ({
+                  ...prev,
+                  tavernCardWins: (prev.tavernCardWins ?? 0) + 1,
+                }));
+                healPlayerFullRef.current?.();
+                setBannerText(
+                  difficulty === "master"
+                    ? "✦ 不可思議！你擊敗了角落深席的孤影劍客，酒館暖意使體力完全回復！"
+                    : "🍺 在霜鐘酒館《曜雪弈》大獲全勝！爐火暖意使體力完全回復！",
+                );
+              }}
+            />
+          )}
+
           {/* Peddler Gray Antique Quiz Modal */}
           {antiqueQuizOpen && (
             <div
@@ -11220,6 +11285,50 @@ export function SideScrollExpeditionModal({
             </div>
           </div>
 
+          {/* Floating Keybind Help Popover (replaces bottom strip so canvas & dialogue stay unobstructed) */}
+          {showControlsHelp && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute right-3 top-3 z-40 w-64 rounded-2xl border border-amber-300/45 bg-[#09111f]/92 p-3.5 text-xs text-parchment shadow-2xl backdrop-blur-sm"
+            >
+              <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5">
+                <span className="font-bold text-amber-200">⌨ 操作按鍵一覽</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowControlsHelp(false);
+                    canvasRef.current?.focus();
+                  }}
+                  className="cursor-pointer text-[11px] text-parchment/60 hover:text-parchment"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="space-y-1.5 text-[11px] leading-snug">
+                <div className="flex justify-between">
+                  <span className="font-mono font-bold text-amber-glow">A / D</span>
+                  <span>左右移動</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-mono font-bold text-amber-glow">W / Space</span>
+                  <span>跳躍（可二段跳）</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-mono font-bold text-amber-glow">左鍵 / J</span>
+                  <span>三段斬擊＋火球／楓葉</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-mono font-bold text-amber-glow">右鍵 / Shift</span>
+                  <span>衝刺閃避</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-mono font-bold text-[#c084fc]">E</span>
+                  <span>交談 / 互動 / 進入傳點</span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Smooth Warp Fade Overlay */}
           <div
             aria-hidden="true"
@@ -11233,33 +11342,6 @@ export function SideScrollExpeditionModal({
         {activeNpcDialogBox && (
           <div className="block sm:hidden">{activeNpcDialogBox}</div>
         )}
-
-        {/* Bottom Controls Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#0a111f] px-3 py-2 text-xs text-parchment/80 sm:px-5 sm:py-2.5 sm:text-sm">
-          <div className="hidden flex-wrap items-center gap-x-4 gap-y-1 md:flex">
-            <span>
-              <strong className="font-mono text-amber-glow">A / D</strong> 移動
-            </span>
-            <span>
-              <strong className="font-mono text-amber-glow">W / Space</strong> 跳躍（可二段跳）
-            </span>
-            <span>
-              <strong className="font-mono text-amber-glow">左鍵 / J</strong> 三段斬擊＋火球
-            </span>
-            <span>
-              <strong className="font-mono text-amber-glow">右鍵 / Shift</strong> 衝刺閃避
-            </span>
-            <span>
-              <strong className="font-mono text-[#c084fc]">E</strong> 進入發光傳點
-            </span>
-          </div>
-          <span className="text-[11px] text-parchment/75 md:hidden">
-            使用畫面下方虛擬按鍵操作移動、跳躍與攻擊
-          </span>
-          <span className="text-[11px] text-[#bae6fd]/75">
-            {route.sceneALabel} ⇄ {route.sceneBLabel}
-          </span>
-        </div>
       </div>
     </div>
   );
