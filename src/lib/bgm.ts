@@ -27,7 +27,14 @@ export type BgmTrackId =
   | "tsukiakarinoteien"
   | "kaiPhase1"
   | "kaiPhase2"
-  | "churchBell";
+  | "churchBell"
+  | "famipop4"
+  | "hanamatsuri"
+  | "candybouquet"
+  | "janegreynoshouzou"
+  | "tanoshiibouken"
+  | "saishuusen"
+  | "hajimetenookashidukuri";
 
 export interface BgmTrackMeta {
   id: BgmTrackId;
@@ -215,6 +222,48 @@ export const BGM_TRACKS: Record<BgmTrackId, BgmTrackMeta> = {
     src: "./audio/bgm/Church_Bell03-03(High-Long).mp3",
     title: "聖鐘敲響（白王一閃）",
     gain: 0.95,
+  },
+  famipop4: {
+    id: "famipop4",
+    src: "./audio/bgm/famipop4.mp3",
+    title: "famipop4（黃金蚯蚓王・音樂蟲型態）",
+    gain: 0.92,
+  },
+  hanamatsuri: {
+    id: "hanamatsuri",
+    src: "./audio/bgm/hanamatsuri.mp3",
+    title: "花祭り（黃金蚯蚓王・武士蟲型態）",
+    gain: 0.92,
+  },
+  candybouquet: {
+    id: "candybouquet",
+    src: "./audio/bgm/candybouquet.mp3",
+    title: "Candy Bouquet（黃金蚯蚓王・魔法少女型態）",
+    gain: 0.92,
+  },
+  janegreynoshouzou: {
+    id: "janegreynoshouzou",
+    src: "./audio/bgm/janegreynoshouzou.mp3",
+    title: "Jane Grey の肖像（黃金蚯蚓王・黃金蟲謳歌）",
+    gain: 0.85,
+  },
+  tanoshiibouken: {
+    id: "tanoshiibouken",
+    src: "./audio/bgm/tanoshiibouken.mp3",
+    title: "楽しい冒険（黃金蚯蚓王・騎士型態）",
+    gain: 0.92,
+  },
+  saishuusen: {
+    id: "saishuusen",
+    src: "./audio/bgm/saishuusen.mp3",
+    title: "最終戦（黃金蚯蚓王・死神型態）",
+    gain: 0.92,
+  },
+  hajimetenookashidukuri: {
+    id: "hajimetenookashidukuri",
+    src: "./audio/bgm/hajimetenookashidukuri.mp3",
+    title: "初めての菓子作り（黃金蚯蚓王・廚師型態）",
+    gain: 0.92,
   },
 };
 

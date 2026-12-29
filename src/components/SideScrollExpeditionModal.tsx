@@ -124,8 +124,11 @@ interface ActiveEnemy {
   bossTailX2: number | null;
   bossDiveTargetX: number;
   bossKingUsed?: boolean;
+  bossDidHymnAudio?: boolean;
+  bossDidHymnMainAudio?: boolean;
   bossFormBag?: GoldenBossAttack[];
   bossMagicTargetX?: number;
+  bossSamuraiClones?: Array<{ x: number; facing: 1 | -1 }> | undefined;
 }
 
 interface EnemyBolt {
@@ -1536,9 +1539,26 @@ export function SideScrollExpeditionModal({
       if (!en.alive) return;
       if (
         en.kind === "goldenWorm" &&
-        (en.bossAction === "king_hymn" || en.bossAction === "defeat")
+        (en.bossAction === "king_hymn" ||
+          en.bossAction === "defeat" ||
+          en.bossAction === "form_magical")
       ) {
-        emitSparks(en.x, en.y - 64, "#fde047", 6);
+        emitSparks(
+          en.x,
+          en.y - 64,
+          en.bossAction === "form_magical" ? "#f472b6" : "#fde047",
+          6,
+        );
+        if (en.bossAction === "form_magical") {
+          popups.push({
+            x: en.x,
+            y: en.y - 120,
+            vy: -55,
+            text: "✨ 魔法守護・無敵！",
+            color: "#f9a8d4",
+            life: 0.55,
+          });
+        }
         return;
       }
       en.hp -= dmg;
@@ -1593,8 +1613,9 @@ export function SideScrollExpeditionModal({
           en.vy = 0;
           en.bossAction = "king_hymn";
           en.bossActionTimer = 0;
-          en.bossActionDuration = 5.6;
+          en.bossActionDuration = 9.0;
           en.bossDidStrike = false;
+          en.bossDidHymnAudio = false;
           bossCutsceneTargetX = cfg.worldWidth * 0.5;
           wormTailHazards.length = 0;
           wormTornadoHazards.length = 0;
@@ -1685,6 +1706,28 @@ export function SideScrollExpeditionModal({
       } else {
         audioEngine.playWoodTap();
       }
+    };
+
+    const destroyChefFood = (ebi: number) => {
+      const eb = enemyBolts[ebi];
+      if (!eb || eb.kind !== "chefFlame") return;
+      enemyBolts.splice(ebi, 1);
+      audioEngine.playFindChime(1);
+      spawnHitRing(eb.x, eb.y, 46, "#4ade80", 0.32, false);
+      emitSparks(eb.x, eb.y, "#4ade80", 14);
+      emitSparks(eb.x, eb.y, "#fde047", 8);
+      if (hpRef.current < MAX_HP) {
+        hpRef.current = Math.min(MAX_HP, hpRef.current + 1);
+        setHp(hpRef.current);
+      }
+      popups.push({
+        x: eb.x,
+        y: eb.y - 24,
+        vy: -60,
+        text: "🍎 +1 HP",
+        color: "#4ade80",
+        life: 0.9,
+      });
     };
 
 
@@ -1786,6 +1829,17 @@ export function SideScrollExpeditionModal({
             cancelSilentBossBolt(bi);
             hitAny = true;
           }
+        }
+      }
+      for (let ebi = enemyBolts.length - 1; ebi >= 0; ebi -= 1) {
+        const eb = enemyBolts[ebi]!;
+        if (eb.kind !== "chefFlame") continue;
+        if (
+          Math.abs(eb.x - slashCenterX) <= slashRangeX * 0.65 + 24 &&
+          Math.abs(eb.y - slashCenterY) <= 68
+        ) {
+          destroyChefFood(ebi);
+          hitAny = true;
         }
       }
       for (const en of enemies) {
@@ -3223,6 +3277,16 @@ export function SideScrollExpeditionModal({
             consumed = true;
           }
         }
+        for (let ebi = enemyBolts.length - 1; ebi >= 0; ebi -= 1) {
+          if (consumed) break;
+          const eb = enemyBolts[ebi]!;
+          if (eb.kind !== "chefFlame") continue;
+          if (Math.hypot(b.x - eb.x, b.y - eb.y) <= 36) {
+            destroyChefFood(ebi);
+            consumed = true;
+            break;
+          }
+        }
         for (const en of enemies) {
           if (consumed || !en.alive) continue;
           if (
@@ -3422,13 +3486,19 @@ export function SideScrollExpeditionModal({
                   nextAtk === "whirlwind"
                     ? 1.45
                     : nextAtk === "form_disco"
-                      ? 2.4
+                      ? 2.7
                       : nextAtk === "form_magical"
-                        ? 2.3
-                        : nextAtk === "form_angel" || nextAtk === "form_chef" || nextAtk === "form_knight"
-                          ? 2.2
-                          : nextAtk === "form_muscle" || nextAtk === "form_samurai"
-                            ? 2.1
+                        ? 4.0
+                        : nextAtk === "form_angel"
+                          ? 3.8
+                          : nextAtk === "form_knight"
+                            ? 2.7
+                            : nextAtk === "form_chef"
+                              ? 3.6
+                              : nextAtk === "form_muscle"
+                                ? 2.6
+                                : nextAtk === "form_samurai"
+                                  ? 2.55
                             : nextAtk === "dive"
                               ? 1.25
                               : nextAtk === "tailwhip"
@@ -3445,6 +3515,64 @@ export function SideScrollExpeditionModal({
                 en.bossDidStrike = false;
                 en.bossTailX2 = null;
                 en.facing = dx >= 0 ? 1 : -1;
+                if (nextAtk === "form_disco") {
+                  audioEngine.playBgm("famipop4", {
+                    fadeInMs: 120,
+                    fadeOutMs: 160,
+                    restart: true,
+                  });
+                }
+                if (nextAtk === "form_magical") {
+                  audioEngine.playBgm("candybouquet", {
+                    fadeInMs: 120,
+                    fadeOutMs: 160,
+                    restart: true,
+                  });
+                }
+                if (nextAtk === "form_knight") {
+                  audioEngine.playBgm("tanoshiibouken", {
+                    fadeInMs: 120,
+                    fadeOutMs: 160,
+                    restart: true,
+                  });
+                }
+                if (nextAtk === "form_angel") {
+                  audioEngine.playBgm("saishuusen", {
+                    fadeInMs: 120,
+                    fadeOutMs: 160,
+                    restart: true,
+                  });
+                }
+                if (nextAtk === "form_chef") {
+                  audioEngine.playBgm("hajimetenookashidukuri", {
+                    fadeInMs: 120,
+                    fadeOutMs: 160,
+                    restart: true,
+                  });
+                }
+                if (nextAtk === "form_samurai") {
+                  audioEngine.playBgm("hanamatsuri", {
+                    fadeInMs: 120,
+                    fadeOutMs: 160,
+                    restart: true,
+                  });
+                  const centerX = cfg.worldWidth * 0.5;
+                  const cloneOffsets = [-360, -180, 180, 360];
+                  en.bossSamuraiClones = cloneOffsets.map((off) => {
+                    const cx = Math.max(
+                      en.patrolMin - 60,
+                      Math.min(en.patrolMax + 60, centerX + off),
+                    );
+                    emitSparks(cx, en.baseY - 56, "#f472b6", 14);
+                    spawnHitRing(cx, en.baseY - 56, 95, "#f472b6", 0.32, true);
+                    return {
+                      x: cx,
+                      facing: player.x >= cx ? 1 : -1,
+                    };
+                  });
+                } else {
+                  en.bossSamuraiClones = undefined;
+                }
                 if (nextAtk === "tailwhip") {
                   en.bossTailX = Math.max(
                     en.patrolMin - 60,
@@ -3725,6 +3853,10 @@ export function SideScrollExpeditionModal({
                 emitDiscoBurst(Math.PI / 4);
               }
               if (prog >= 1) {
+                audioEngine.playBgm("sento2", {
+                  fadeInMs: 180,
+                  fadeOutMs: 180,
+                });
                 en.bossTailX2 = null;
                 en.bossAction = "idle";
                 en.bossActionTimer = 0;
@@ -3734,38 +3866,53 @@ export function SideScrollExpeditionModal({
               const triggerPurplePillars = (sweepDir: 1 | -1, count: number) => {
                 audioEngine.playDoorPush();
                 const center = Math.max(220, Math.min(cfg.worldWidth - 220, player.x));
-                const startX = center - sweepDir * ((count - 1) * 0.5 * 145);
+                const startX = center - sweepDir * ((count - 1) * 0.5 * 210);
                 for (let idx = 0; idx < count; idx += 1) {
                   wormLightningBolts.push({
                     x: Math.max(
                       120,
-                      Math.min(cfg.worldWidth - 120, startX + sweepDir * idx * 145),
+                      Math.min(cfg.worldWidth - 120, startX + sweepDir * idx * 210),
                     ),
-                    warn: 0.54 + idx * 0.1,
+                    warn: 0.54 + idx * 0.14,
                     active: 0,
                   });
                 }
                 spawnHitRing(en.x, en.y - 84, 150, "#c084fc", 0.42, true);
                 emitSparks(en.x, en.y - 84, "#d8b4fe", 22);
               };
-              if (!en.bossDidStrike && prog >= 0.28) {
+              if (!en.bossDidStrike && prog >= 0.18) {
                 en.bossDidStrike = true;
-                triggerPurplePillars(en.facing, enraged ? 7 : 6);
+                triggerPurplePillars(en.facing, enraged ? 4 : 3);
+              }
+              if (en.bossTailX2 === null && prog >= 0.48) {
+                en.bossTailX2 = 1;
+                triggerPurplePillars((en.facing === 1 ? -1 : 1) as 1 | -1, enraged ? 4 : 3);
+              }
+              if (en.bossTailX2 === 1 && prog >= 0.78) {
+                en.bossTailX2 = 2;
+                triggerPurplePillars(en.facing, enraged ? 4 : 3);
               }
               if (prog >= 1) {
+                audioEngine.playBgm("sento2", {
+                  fadeInMs: 180,
+                  fadeOutMs: 180,
+                });
                 en.bossTailX2 = null;
                 en.bossAction = "idle";
                 en.bossActionTimer = 0;
                 en.bossActionDuration = enraged ? 0.46 : 0.74;
               }
             } else if (en.bossAction === "form_magical") {
-              if (prog < 0.42) {
+              if (
+                prog < 0.18 ||
+                (prog >= 0.3 && prog < 0.48) ||
+                (prog >= 0.6 && prog < 0.78)
+              ) {
                 const curTarget = en.bossMagicTargetX ?? player.x;
-                en.bossMagicTargetX = curTarget + (player.x - curTarget) * Math.min(1, dt * 4.5);
+                en.bossMagicTargetX = curTarget + (player.x - curTarget) * Math.min(1, dt * 5.2);
               }
               const targetX = en.bossMagicTargetX ?? player.x;
-              if (!en.bossDidStrike && prog >= 0.66) {
-                en.bossDidStrike = true;
+              const detonateMagicStars = () => {
                 audioEngine.playDoorPush();
                 triggerShake(9.5, 0.34);
                 spawnHitRing(targetX, en.baseY - 24, 185, "#f472b6", 0.55, true);
@@ -3811,53 +3958,113 @@ export function SideScrollExpeditionModal({
                     damagePlayer(player.x >= px ? 1 : -1);
                   }
                 }
+              };
+              if (!en.bossDidStrike && prog >= 0.24) {
+                en.bossDidStrike = true;
+                detonateMagicStars();
+              }
+              if (en.bossTailX2 === null && prog >= 0.54) {
+                en.bossTailX2 = 1;
+                detonateMagicStars();
+              }
+              if (en.bossTailX2 === 1 && prog >= 0.84) {
+                en.bossTailX2 = 2;
+                detonateMagicStars();
               }
               if (prog >= 1) {
+                en.bossTailX2 = null;
+                audioEngine.playBgm("sento2", {
+                  fadeInMs: 180,
+                  fadeOutMs: 180,
+                });
                 en.bossAction = "idle";
                 en.bossActionTimer = 0;
                 en.bossActionDuration = enraged ? 0.46 : 0.74;
               }
             } else if (en.bossAction === "form_samurai") {
-              // Fast 4-hit consecutive iaido sakura slashes & flying sword waves
-              const slashStarts = [0.2, 0.4, 0.6, 0.8];
+              // 3-hit iaido sakura slashes across 5 Samurai Worms simultaneously
+              const slashStarts = [0.24, 0.52, 0.8];
               const stageIdx = en.bossTailX2 ?? 0;
               const activeWindow = slashStarts.find(
                 (s) => prog >= s && prog <= s + 0.14,
               );
               if (activeWindow !== undefined) {
-                const dashSpd = enraged ? 840 : 700;
+                const dashSpd = enraged ? 560 : 460;
                 en.x = Math.max(
                   en.patrolMin - 85,
                   Math.min(en.patrolMax + 85, en.x + en.facing * dashSpd * dt),
                 );
+                if (en.bossSamuraiClones) {
+                  for (const clone of en.bossSamuraiClones) {
+                    clone.x = Math.max(
+                      en.patrolMin - 85,
+                      Math.min(en.patrolMax + 85, clone.x + clone.facing * dashSpd * dt),
+                    );
+                  }
+                }
               }
               if (stageIdx < slashStarts.length && prog >= slashStarts[stageIdx]!) {
                 en.bossTailX2 = stageIdx + 1;
                 audioEngine.playDoorPush();
-                triggerShake(7.5, 0.2);
-                spawnHitRing(en.x + en.facing * 52, en.y - 46, 145, "#f472b6", 0.32, true);
-                enemyBolts.push({
-                  kind: "samuraiWave",
-                  x: en.x + en.facing * 42,
-                  y: en.baseY - 46,
-                  vx: en.facing * (enraged ? 820 : 720),
-                  vy: 0,
-                  life: 1.85,
-                });
-                if (
-                  Math.abs(player.x - en.x) <= 130 &&
-                  Math.abs(player.y - 36 - (en.y - 48)) <= 88
-                ) {
-                  damagePlayer(en.facing);
+                triggerShake(6, 0.18);
+                const waveSpd = enraged ? 620 : 520;
+                const attackers: Array<{ x: number; facing: 1 | -1 }> = [
+                  { x: en.x, facing: en.facing },
+                  ...(en.bossSamuraiClones ?? []),
+                ];
+                for (const atk of attackers) {
+                  spawnHitRing(atk.x + atk.facing * 52, en.y - 46, 125, "#f472b6", 0.28, true);
+                  enemyBolts.push({
+                    kind: "samuraiWave",
+                    x: atk.x + atk.facing * 42,
+                    y: en.baseY - 46,
+                    vx: atk.facing * waveSpd,
+                    vy: 0,
+                    life: 1.75,
+                  });
+                  if (
+                    Math.abs(player.x - atk.x) <= 120 &&
+                    Math.abs(player.y - 36 - (en.y - 48)) <= 84
+                  ) {
+                    damagePlayer(atk.facing);
+                  }
                 }
               }
               if (prog >= 1) {
+                audioEngine.playBgm("sento2", {
+                  fadeInMs: 180,
+                  fadeOutMs: 180,
+                });
+                if (en.bossSamuraiClones) {
+                  for (const clone of en.bossSamuraiClones) {
+                    emitSparks(clone.x, en.baseY - 52, "#f472b6", 10);
+                  }
+                  en.bossSamuraiClones = undefined;
+                }
                 en.bossTailX2 = null;
                 en.bossAction = "idle";
                 en.bossActionTimer = 0;
-                en.bossActionDuration = enraged ? 0.44 : 0.72;
+                en.bossActionDuration = enraged ? 0.55 : 0.85;
               }
             } else if (en.bossAction === "form_chef") {
+              for (const plat of cfg.platforms) {
+                if (Math.random() < 0.35) {
+                  emitSparks(
+                    plat.x + Math.random() * plat.w,
+                    plat.y - 6,
+                    Math.random() < 0.5 ? "#fb923c" : "#fde047",
+                    1,
+                  );
+                }
+                if (
+                  player.x >= plat.x - 10 &&
+                  player.x <= plat.x + plat.w + 10 &&
+                  player.y >= plat.y - 14 &&
+                  player.y <= plat.y + 18
+                ) {
+                  damagePlayer(player.x >= plat.x + plat.w * 0.5 ? 1 : -1);
+                }
+              }
               const throwWokVolley = (spdBoost: number) => {
                 audioEngine.playDoorPush();
                 const count = enraged ? 6 : 5;
@@ -3869,54 +4076,59 @@ export function SideScrollExpeditionModal({
                     y: en.y - 78,
                     vx: spreadVx,
                     vy: -330 - (f % 3) * 80,
-                    life: 2.6,
+                    life: 12,
                     variant: (f + (en.bossTailX2 ? 2 : 0)) % 5,
                   });
                 }
                 spawnHitRing(en.x + en.facing * 38, en.y - 78, 110, "#fb923c", 0.36, true);
                 emitSparks(en.x + en.facing * 38, en.y - 78, "#fb923c", 28);
               };
-              if (!en.bossDidStrike && prog >= 0.34) {
+              if (!en.bossDidStrike && prog >= 0.24) {
                 en.bossDidStrike = true;
                 throwWokVolley(1);
               }
-              if (en.bossTailX2 === null && prog >= 0.7) {
+              if (en.bossTailX2 === null && prog >= 0.52) {
                 en.bossTailX2 = 1;
+                throwWokVolley(1.06);
+              }
+              if (en.bossTailX2 === 1 && prog >= 0.8) {
+                en.bossTailX2 = 2;
                 throwWokVolley(1.12);
               }
               if (prog >= 1) {
+                audioEngine.playBgm("sento2", {
+                  fadeInMs: 180,
+                  fadeOutMs: 180,
+                });
                 en.bossTailX2 = null;
                 en.bossAction = "idle";
                 en.bossActionTimer = 0;
                 en.bossActionDuration = enraged ? 0.46 : 0.74;
               }
             } else if (en.bossAction === "form_knight") {
-              // Fast 3-pass left-right horizontal dashes across the arena
-              const dashSpd = enraged ? 980 : 840;
+              // Relentlessly chase and ram toward the player
+              const dashSpd = enraged ? 760 : 640;
               if (prog < 0.15) {
+                const initDir: 1 | -1 = dx >= 0 ? 1 : -1;
+                en.facing = initDir;
+                en.bossTailX2 = initDir;
                 if (!en.bossDidStrike) {
                   en.bossDidStrike = true;
-                  en.bossTailX2 = dx >= 0 ? 1 : -1;
                   audioEngine.playDoorPush();
                   spawnHitRing(en.x, en.y - 48, 125, "#fde047", 0.34, true);
                 }
               } else {
-                const phaseIdx = prog < 0.42 ? 0 : prog < 0.7 ? 1 : 2;
-                const baseDir = en.bossTailX2 === -1 ? -1 : 1;
-                const dashDir = phaseIdx % 2 === 0 ? baseDir : -baseDir;
-                const nextX = en.x + dashDir * dashSpd * dt;
-                if (nextX <= en.patrolMin - 90) {
-                  en.x = en.patrolMin - 90;
-                  en.bossTailX2 = phaseIdx % 2 === 0 ? 1 : -1;
-                } else if (nextX >= en.patrolMax + 90) {
-                  en.x = en.patrolMax + 90;
-                  en.bossTailX2 = phaseIdx % 2 === 0 ? -1 : 1;
-                } else {
-                  en.x = nextX;
-                }
+                const chaseDir: 1 | -1 = player.x >= en.x ? 1 : -1;
+                en.facing = chaseDir;
+                en.bossTailX2 = chaseDir;
+                const nextX = en.x + chaseDir * dashSpd * dt;
+                en.x = Math.max(
+                  en.patrolMin - 90,
+                  Math.min(en.patrolMax + 90, nextX),
+                );
                 if (Math.random() < 0.65) {
                   emitSparks(
-                    en.x - dashDir * 36,
+                    en.x - chaseDir * 36,
                     en.y - 48 + (Math.random() - 0.5) * 32,
                     "#fde047",
                     3,
@@ -3926,17 +4138,23 @@ export function SideScrollExpeditionModal({
                   Math.abs(player.x - en.x) <= 98 &&
                   Math.abs(player.y - 36 - (en.y - 48)) <= 84
                 ) {
+                  player.knockdownTimer = Math.max(player.knockdownTimer, 0.38);
                   player.x = Math.max(
                     90,
-                    Math.min(cfg.worldWidth - 90, en.x + dashDir * 98),
+                    Math.min(cfg.worldWidth - 90, en.x + chaseDir * 98),
                   );
-                  player.vx = dashDir * 520;
-                  if (Math.random() < 0.35) {
-                    emitSparks(player.x, player.y - 36, "#fde047", 5);
+                  player.vx = chaseDir * 640;
+                  damagePlayer(chaseDir);
+                  if (Math.random() < 0.45) {
+                    emitSparks(player.x, player.y - 36, "#fde047", 6);
                   }
                 }
               }
               if (prog >= 1) {
+                audioEngine.playBgm("sento2", {
+                  fadeInMs: 180,
+                  fadeOutMs: 180,
+                });
                 en.bossTailX2 = null;
                 en.bossAction = "idle";
                 en.bossActionTimer = 0;
@@ -3947,6 +4165,20 @@ export function SideScrollExpeditionModal({
               en.y = en.baseY;
               en.vx = 0;
               en.vy = 0;
+              if (
+                kingHymnDialogStepRef.current === null &&
+                !en.bossDidHymnAudio &&
+                prog >= 0.06
+              ) {
+                en.bossDidHymnAudio = true;
+                audioEngine.playBgm("janegreynoshouzou", {
+                  fadeInMs: 220,
+                  fadeOutMs: 260,
+                  restart: true,
+                });
+                audioEngine.playGoldenWormChoirLoop();
+                audioEngine.playGoldenWormHymn();
+              }
               if (Math.random() < 0.55) {
                 emitSparks(
                   en.x + (Math.random() - 0.5) * 90,
@@ -3955,24 +4187,25 @@ export function SideScrollExpeditionModal({
                   3,
                 );
               }
-              if (!en.bossDidStrike && prog >= 0.22) {
+              if (!en.bossDidStrike && prog >= 0.08) {
                 en.bossDidStrike = true;
                 audioEngine.playDoorPush();
                 triggerShake(13, 0.95);
                 const maxR = Math.max(cfg.worldWidth, 2400);
-                for (let k = 0; k < 5; k += 1) {
+                for (let k = 0; k < 14; k += 1) {
                   kingHymnRings.push({
                     x: en.x,
                     y: en.y - 64,
                     r: 18,
                     maxR,
                     speed: 820,
-                    delay: k * 0.56,
+                    delay: k * 0.54,
                     hit: false,
                   });
                 }
               }
               if (prog >= 1) {
+                audioEngine.stopGoldenWormChoir();
                 bossCutsceneTargetX = null;
                 en.hp = 0;
                 en.bossAction = "defeat";
@@ -4130,13 +4363,15 @@ export function SideScrollExpeditionModal({
         ) {
           damagePlayer(eb.vx >= 0 ? 1 : -1);
           emitSparks(eb.x, eb.y, "#fb923c", 12);
-          enemyBolts.splice(i, 1);
-          continue;
+          if (eb.kind !== "chefFlame") {
+            enemyBolts.splice(i, 1);
+            continue;
+          }
         }
         if (
-          ((eb.kind === "fireball" || eb.kind === "chefFlame") &&
-            eb.y >= cfg.groundY - 6) ||
-          eb.life <= 0
+          eb.kind === "chefFlame"
+            ? eb.y >= cfg.groundY - 6 || eb.life <= 0
+            : (eb.kind === "fireball" && eb.y >= cfg.groundY - 6) || eb.life <= 0
         ) {
           if (eb.kind === "chefFlame" && eb.y >= cfg.groundY - 6) {
             spawnHitRing(eb.x, cfg.groundY - 8, 52, "#fb923c", 0.28, false);
@@ -6204,6 +6439,38 @@ export function SideScrollExpeditionModal({
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.restore();
+      }
+
+      if (
+        enemies.some(
+          (e) =>
+            e.alive &&
+            e.kind === "goldenWorm" &&
+            e.bossAction === "form_chef",
+        )
+      ) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        for (const pl of cfg.platforms) {
+          const flameGrad = ctx.createLinearGradient(0, pl.y - 34, 0, pl.y + 4);
+          flameGrad.addColorStop(0, "rgba(253, 224, 71, 0)");
+          flameGrad.addColorStop(0.55, "rgba(251, 146, 60, 0.75)");
+          flameGrad.addColorStop(1, "rgba(239, 68, 68, 0.92)");
+          ctx.fillStyle = flameGrad;
+          const tongues = Math.max(5, Math.floor(pl.w / 24));
+          const tw = pl.w / tongues;
+          ctx.beginPath();
+          ctx.moveTo(pl.x, pl.y + 2);
+          for (let fi = 0; fi < tongues; fi += 1) {
+            const fx = pl.x + (fi + 0.5) * tw;
+            const fh = 18 + Math.sin(t * 18 + fi * 1.9) * 10 + (fi % 2) * 6;
+            ctx.quadraticCurveTo(fx - tw * 0.25, pl.y - fh * 0.7, fx, pl.y - fh);
+            ctx.quadraticCurveTo(fx + tw * 0.25, pl.y - fh * 0.7, pl.x + (fi + 1) * tw, pl.y + 2);
+          }
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.restore();
       }
 
@@ -8695,11 +8962,23 @@ export function SideScrollExpeditionModal({
             en.bossAction === "intro_roar" || en.bossAction === "king_hymn"
               ? 1.26
               : en.bossAction === "form_muscle"
-                ? 1.22
+                ? 1.78
                 : 1;
 
           // Custom Canvas Form Aura & Telegraph VFX per form
           if (en.bossAction === "form_disco") {
+            const dProg = en.bossActionTimer / Math.max(0.1, en.bossActionDuration);
+            const dimAlpha =
+              dProg < 0.12
+                ? (dProg / 0.12) * 0.68
+                : dProg > 0.88
+                  ? Math.max(0, ((1 - dProg) / 0.12) * 0.68)
+                  : 0.68;
+            ctx.save();
+            ctx.fillStyle = `rgba(4, 6, 18, ${dimAlpha.toFixed(3)})`;
+            ctx.fillRect(cameraX - 40, -40, LOGICAL_W + 80, LOGICAL_H + 80);
+            ctx.restore();
+
             ctx.save();
             ctx.globalCompositeOperation = "lighter";
             const baseHue = (t * 150) % 360;
@@ -8737,16 +9016,8 @@ export function SideScrollExpeditionModal({
           } else if (en.bossAction === "form_angel") {
             ctx.save();
             ctx.globalCompositeOperation = "lighter";
-            ctx.strokeStyle = "#d8b4fe";
             ctx.shadowColor = "#c084fc";
             ctx.shadowBlur = 18;
-            ctx.lineWidth = 4;
-            for (const s of [-1, 1] as const) {
-              ctx.beginPath();
-              ctx.moveTo(en.x + s * 18, en.y - 78);
-              ctx.quadraticCurveTo(en.x + s * 120, en.y - 170, en.x + s * 145, en.y - 75);
-              ctx.stroke();
-            }
             ctx.strokeStyle = "#fde047";
             ctx.lineWidth = 3;
             ctx.beginPath();
@@ -8848,44 +9119,99 @@ export function SideScrollExpeditionModal({
             ctx.restore();
           }
 
-          // Samurai Worm Sakura Slash VFX during 4 rapid slash windows
+          // Samurai Worm Sakura Slash VFX (all 5 Samurai Worms)
           if (en.bossAction === "form_samurai") {
             const actProg = en.bossActionTimer / Math.max(0.1, en.bossActionDuration);
-            const slashStart = [0.2, 0.4, 0.6, 0.8].find(
+            const slashStart = [0.24, 0.52, 0.8].find(
               (s) => actProg >= s && actProg <= s + 0.16,
             );
-            if (
-              slashStart !== undefined &&
-              imgSakuraSlash.complete &&
-              imgSakuraSlash.naturalWidth >= 400 * 8
-            ) {
-              const sProg = (actProg - slashStart) / 0.16;
-              const sFrame = Math.min(7, Math.floor(sProg * 8));
-              const sfw = imgSakuraSlash.naturalWidth / 8;
-              const sfh = imgSakuraSlash.naturalHeight;
-              ctx.save();
-              ctx.translate(en.x + en.facing * 56, en.y - 68);
-              ctx.scale(en.facing, 1);
-              ctx.shadowColor = "#f472b6";
-              ctx.shadowBlur = 18;
-              ctx.drawImage(
-                imgSakuraSlash,
-                sFrame * sfw,
-                0,
-                sfw,
-                sfh,
-                -115,
-                -115,
-                230,
-                230,
-              );
-              ctx.restore();
+            const samuraiList: Array<{ x: number; facing: 1 | -1; isClone: boolean }> = [
+              { x: en.x, facing: en.facing, isClone: false },
+              ...(en.bossSamuraiClones ?? []).map((c) => ({
+                x: c.x,
+                facing: c.facing,
+                isClone: true,
+              })),
+            ];
+            for (const sm of samuraiList) {
+              if (
+                sm.isClone &&
+                imgGoldenSamurai.complete &&
+                imgGoldenSamurai.naturalWidth >= 352 * 12
+              ) {
+                const cfw = imgGoldenSamurai.naturalWidth / 12;
+                const cfh = imgGoldenSamurai.naturalHeight;
+                const cFrame = Math.min(11, Math.floor(((en.bossActionTimer * 1.15) % 1) * 12));
+                ctx.save();
+                ctx.translate(sm.x, en.y);
+                ctx.scale(sm.facing * bossScale, bossScale);
+                ctx.globalAlpha = 0.92;
+                ctx.shadowColor = "#f472b6";
+                ctx.shadowBlur = 18;
+                ctx.drawImage(
+                  imgGoldenSamurai,
+                  cFrame * cfw,
+                  0,
+                  cfw,
+                  cfh,
+                  -94,
+                  -176,
+                  188,
+                  188,
+                );
+                ctx.restore();
+              }
+              if (
+                slashStart !== undefined &&
+                imgSakuraSlash.complete &&
+                imgSakuraSlash.naturalWidth >= 400 * 8
+              ) {
+                const sProg = (actProg - slashStart) / 0.16;
+                const sFrame = Math.min(7, Math.floor(sProg * 8));
+                const sfw = imgSakuraSlash.naturalWidth / 8;
+                const sfh = imgSakuraSlash.naturalHeight;
+                ctx.save();
+                ctx.translate(sm.x + sm.facing * 56, en.y - 68);
+                ctx.scale(sm.facing, 1);
+                ctx.shadowColor = "#f472b6";
+                ctx.shadowBlur = 18;
+                ctx.drawImage(
+                  imgSakuraSlash,
+                  sFrame * sfw,
+                  0,
+                  sfw,
+                  sfh,
+                  -115,
+                  -115,
+                  230,
+                  230,
+                );
+                ctx.restore();
+              }
             }
           }
 
           // Telegraph & detonation on ground + all 3 arena platforms during "form_magical"!
           if (en.bossAction === "form_magical") {
             const actProg = en.bossActionTimer / Math.max(0.1, en.bossActionDuration);
+            const pinkFade =
+              actProg < 0.1
+                ? actProg / 0.1
+                : actProg > 0.9
+                  ? Math.max(0, (1 - actProg) / 0.1)
+                  : 1;
+            ctx.save();
+            ctx.fillStyle = `rgba(244, 114, 182, ${(0.34 * pinkFade).toFixed(3)})`;
+            ctx.fillRect(cameraX - 40, -40, LOGICAL_W + 80, LOGICAL_H + 80);
+            ctx.globalCompositeOperation = "lighter";
+            ctx.strokeStyle = `rgba(249, 168, 212, ${(0.78 * pinkFade).toFixed(2)})`;
+            ctx.shadowColor = "#f472b6";
+            ctx.shadowBlur = 20;
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.arc(en.x, en.y - 72, 92 + Math.sin(t * 7) * 6, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
             const targetX = en.bossMagicTargetX ?? en.x;
             const magicSpots = [
               { x: targetX, y: en.baseY, rx: 112, label: "✨ 星願法陣聚能中！" },

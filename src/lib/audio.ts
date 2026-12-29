@@ -28,6 +28,7 @@ class CozyAudioEngine {
   private mediaVolumeReadOnly: boolean | null = null;
 
   private activeBgm: ActiveBgmChannel | null = null;
+  private goldenWormChoirAudio: HTMLAudioElement | null = null;
   private fadingOutChannels = new Set<ActiveBgmChannel>();
   private targetTrackId: BgmTrackId | null = null;
   private bgmTransitionToken = 0;
@@ -867,11 +868,26 @@ class CozyAudioEngine {
     noise.stop(now + dur + 0.01);
   }
 
-  private playAudioFile(src: string, volume = 0.85, onEnded?: () => void): void {
+  private playAudioFile(
+    src: string,
+    volume = 0.85,
+    onEnded?: () => void,
+    loops = 1,
+  ): void {
     if (this.muted || typeof window === "undefined") return;
     try {
       const audio = new Audio(src);
       audio.volume = Math.max(0, Math.min(1, volume * this.volume));
+      let remainingLoops = Math.max(1, loops);
+      audio.addEventListener("ended", () => {
+        remainingLoops -= 1;
+        if (remainingLoops > 0) {
+          audio.currentTime = 0;
+          void audio.play().catch(() => {});
+          return;
+        }
+        onEnded?.();
+      });
       if (onEnded) {
         let fired = false;
         const triggerOnce = () => {
@@ -879,9 +895,9 @@ class CozyAudioEngine {
           fired = true;
           onEnded();
         };
-        audio.addEventListener("ended", triggerOnce, { once: true });
         audio.addEventListener("timeupdate", () => {
           if (
+            remainingLoops <= 1 &&
             Number.isFinite(audio.duration) &&
             audio.duration > 0.6 &&
             audio.currentTime >= audio.duration - 0.35
@@ -906,6 +922,36 @@ class CozyAudioEngine {
 
   public playWhiteKingFlash(): void {
     this.playAudioFile("./audio/bgm/White-King-Flash.mp3", 1.0);
+  }
+
+  public playGoldenWormChoirLoop(): void {
+    if (this.muted || typeof window === "undefined") return;
+    this.stopGoldenWormChoir();
+    try {
+      const audio = new Audio(encodeURI("./audio/bgm/黃金蟲謳歌-聖殿版.mp3"));
+      audio.loop = true;
+      audio.volume = Math.max(0, Math.min(1, 0.92 * this.volume));
+      this.goldenWormChoirAudio = audio;
+      void audio.play().catch(() => {});
+    } catch {
+      // Ignore audio playback errors
+    }
+  }
+
+  public stopGoldenWormChoir(): void {
+    if (!this.goldenWormChoirAudio) return;
+    try {
+      this.goldenWormChoirAudio.pause();
+      this.goldenWormChoirAudio.removeAttribute("src");
+      this.goldenWormChoirAudio.load();
+    } catch {
+      // Ignore cleanup errors
+    }
+    this.goldenWormChoirAudio = null;
+  }
+
+  public playGoldenWormHymn(): void {
+    this.playAudioFile(encodeURI("./audio/bgm/黃金蟲謳歌.mp3"), 0.96, undefined, 1);
   }
 }
 
