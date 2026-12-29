@@ -3495,46 +3495,38 @@ export function SideScrollExpeditionModal({
                 en.bossActionDuration = enraged ? 0.46 : 0.74;
               }
             } else if (en.bossAction === "form_samurai") {
-              if (prog >= 0.4 && prog <= 0.62) {
-                const dashSpd = enraged ? 680 : 580;
+              // Fast 4-hit consecutive iaido sakura slashes & flying sword waves
+              const slashStarts = [0.2, 0.4, 0.6, 0.8];
+              const stageIdx = en.bossTailX2 ?? 0;
+              const activeWindow = slashStarts.find(
+                (s) => prog >= s && prog <= s + 0.14,
+              );
+              if (activeWindow !== undefined) {
+                const dashSpd = enraged ? 840 : 700;
                 en.x = Math.max(
                   en.patrolMin - 85,
                   Math.min(en.patrolMax + 85, en.x + en.facing * dashSpd * dt),
                 );
-                if (!en.bossDidStrike && prog >= 0.44) {
-                  en.bossDidStrike = true;
-                  audioEngine.playDoorPush();
-                  triggerShake(8, 0.24);
-                  spawnHitRing(en.x + en.facing * 52, en.y - 46, 140, "#fde047", 0.36, true);
-                  enemyBolts.push({
-                    kind: "samuraiWave",
-                    x: en.x + en.facing * 42,
-                    y: en.baseY - 44,
-                    vx: en.facing * (enraged ? 650 : 550),
-                    vy: 0,
-                    life: 1.9,
-                  });
-                  if (
-                    Math.abs(player.x - en.x) <= 130 &&
-                    Math.abs(player.y - 36 - (en.y - 48)) <= 88
-                  ) {
-                    damagePlayer(en.facing);
-                  }
-                }
               }
-              if (en.bossTailX2 === null && prog >= 0.74) {
-                en.bossTailX2 = 1;
+              if (stageIdx < slashStarts.length && prog >= slashStarts[stageIdx]!) {
+                en.bossTailX2 = stageIdx + 1;
                 audioEngine.playDoorPush();
-                triggerShake(8.5, 0.26);
-                spawnHitRing(en.x + en.facing * 46, en.y - 48, 155, "#ffffff", 0.38, true);
+                triggerShake(7.5, 0.2);
+                spawnHitRing(en.x + en.facing * 52, en.y - 46, 145, "#f472b6", 0.32, true);
                 enemyBolts.push({
                   kind: "samuraiWave",
                   x: en.x + en.facing * 42,
                   y: en.baseY - 46,
-                  vx: en.facing * (enraged ? 700 : 600),
+                  vx: en.facing * (enraged ? 820 : 720),
                   vy: 0,
-                  life: 2.0,
+                  life: 1.85,
                 });
+                if (
+                  Math.abs(player.x - en.x) <= 130 &&
+                  Math.abs(player.y - 36 - (en.y - 48)) <= 88
+                ) {
+                  damagePlayer(en.facing);
+                }
               }
               if (prog >= 1) {
                 en.bossTailX2 = null;
@@ -3611,7 +3603,14 @@ export function SideScrollExpeditionModal({
                   Math.abs(player.x - en.x) <= 98 &&
                   Math.abs(player.y - 36 - (en.y - 48)) <= 84
                 ) {
-                  damagePlayer(dashDir);
+                  player.x = Math.max(
+                    90,
+                    Math.min(cfg.worldWidth - 90, en.x + dashDir * 98),
+                  );
+                  player.vx = dashDir * 520;
+                  if (Math.random() < 0.35) {
+                    emitSparks(player.x, player.y - 36, "#fde047", 5);
+                  }
                 }
               }
               if (prog >= 1) {
@@ -5490,7 +5489,7 @@ export function SideScrollExpeditionModal({
                                       : activeBoss.bossAction === "form_chef"
                                         ? "🍳 廚師蠕蟲・飛天食材轟炸！"
                                         : activeBoss.bossAction === "form_knight"
-                                          ? "🛡️ 像素騎士・疾風左右橫衝！"
+                                          ? "🛡️ 像素騎士・聖盾衝撞推移！"
                                           : activeBoss.bossAction === "king_hymn"
                                             ? "👑 國王蚯蚓・終焉聖歌（無法迴避！）"
                                             : activeBoss.bossAction === "defeat"
@@ -5527,6 +5526,14 @@ export function SideScrollExpeditionModal({
         ctx.translate(
           (Math.random() - 0.5) * 2 * shakeAmp,
           (Math.random() - 0.5) * 2 * shakeAmp,
+        );
+      } else if (isKingHymnActive && kingHymnDialogStepRef.current === null) {
+        // Subtle rhythmic harmonic resonance synced to the King's singing frequency (1.35 Hz)
+        const singPulse = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.35);
+        const tremorAmp = 1.3 + singPulse * 2.1;
+        ctx.translate(
+          Math.cos(t * 34) * tremorAmp * 0.65,
+          (Math.sin(t * 26) * 0.6 + Math.sin(t * 11) * 0.4) * tremorAmp,
         );
       }
 
@@ -8169,6 +8176,24 @@ export function SideScrollExpeditionModal({
                 slot.size,
                 slot.size,
               );
+              // Small golden singing halo & gentle sound ripple per choir member
+              const haloPulse = 0.5 + 0.5 * Math.sin(t * 4.5 + ci * 0.9);
+              ctx.globalCompositeOperation = "lighter";
+              ctx.strokeStyle = `rgba(254, 240, 138, ${(0.42 + haloPulse * 0.28).toFixed(2)})`;
+              ctx.shadowColor = "#fde047";
+              ctx.shadowBlur = 8;
+              ctx.lineWidth = 1.8;
+              ctx.beginPath();
+              ctx.ellipse(0, -slot.size + 10, 18 + haloPulse * 3, 5, 0, 0, Math.PI * 2);
+              ctx.stroke();
+
+              const rippleR = 26 + ((t * 0.8 + ci * 0.21) % 1) * 24;
+              const rippleAlpha = (1 - ((t * 0.8 + ci * 0.21) % 1)) * 0.35;
+              ctx.strokeStyle = `rgba(253, 224, 71, ${rippleAlpha.toFixed(2)})`;
+              ctx.lineWidth = 1.4;
+              ctx.beginPath();
+              ctx.arc(0, -slot.size * 0.48, rippleR, 0, Math.PI * 2);
+              ctx.stroke();
               ctx.restore();
             }
           }
@@ -8408,19 +8433,18 @@ export function SideScrollExpeditionModal({
             ctx.restore();
           }
 
-          // Samurai Worm Sakura Slash VFX during slash windows
+          // Samurai Worm Sakura Slash VFX during 4 rapid slash windows
           if (en.bossAction === "form_samurai") {
             const actProg = en.bossActionTimer / Math.max(0.1, en.bossActionDuration);
-            const inSlash1 = actProg >= 0.4 && actProg <= 0.64;
-            const inSlash2 = actProg >= 0.72 && actProg <= 0.96;
+            const slashStart = [0.2, 0.4, 0.6, 0.8].find(
+              (s) => actProg >= s && actProg <= s + 0.16,
+            );
             if (
-              (inSlash1 || inSlash2) &&
+              slashStart !== undefined &&
               imgSakuraSlash.complete &&
               imgSakuraSlash.naturalWidth >= 400 * 8
             ) {
-              const sProg = inSlash1
-                ? (actProg - 0.4) / 0.24
-                : (actProg - 0.72) / 0.24;
+              const sProg = (actProg - slashStart) / 0.16;
               const sFrame = Math.min(7, Math.floor(sProg * 8));
               const sfw = imgSakuraSlash.naturalWidth / 8;
               const sfh = imgSakuraSlash.naturalHeight;
