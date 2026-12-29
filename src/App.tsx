@@ -218,6 +218,7 @@ export function App() {
     initialMapIndexOverride?: number;
     initialSpawnXOverride?: number;
     autoStartKaiBoss?: boolean;
+    forceGoldenBossOverride?: boolean;
   } | null>(null);
   const [activeStoryChapter, setActiveStoryChapter] =
     useState<StoryChapterId | null>(null);
@@ -2530,6 +2531,24 @@ export function App() {
                   autoStartKaiBoss: true,
                 });
               }}
+              onTestGoldenWormBattle={() => {
+                const wormRoute = EXPEDITION_ROUTES.find((r) =>
+                  r.maps.some((m) =>
+                    m.enemies.some((e) => e.kind === "goldenWorm"),
+                  ),
+                );
+                if (!wormRoute) return;
+                const wormMapIdx = wormRoute.maps.findIndex((m) =>
+                  m.enemies.some((e) => e.kind === "goldenWorm"),
+                );
+                setActiveExpedition({
+                  route: wormRoute,
+                  entrySide: "a",
+                  initialMapIndexOverride: wormMapIdx >= 0 ? wormMapIdx : 1,
+                  initialSpawnXOverride: 240,
+                  forceGoldenBossOverride: true,
+                });
+              }}
               onChangeVolume={handleChangeVolume}
             />
           </div>
@@ -2630,6 +2649,24 @@ export function App() {
                   initialMapIndexOverride: 4,
                   initialSpawnXOverride: 1050,
                   autoStartKaiBoss: true,
+                });
+              }}
+              onTestGoldenWormBattle={() => {
+                const wormRoute = EXPEDITION_ROUTES.find((r) =>
+                  r.maps.some((m) =>
+                    m.enemies.some((e) => e.kind === "goldenWorm"),
+                  ),
+                );
+                if (!wormRoute) return;
+                const wormMapIdx = wormRoute.maps.findIndex((m) =>
+                  m.enemies.some((e) => e.kind === "goldenWorm"),
+                );
+                setActiveExpedition({
+                  route: wormRoute,
+                  entrySide: "a",
+                  initialMapIndexOverride: wormMapIdx >= 0 ? wormMapIdx : 1,
+                  initialSpawnXOverride: 240,
+                  forceGoldenBossOverride: true,
                 });
               }}
               onChangeVolume={handleChangeVolume}
@@ -3129,7 +3166,9 @@ export function App() {
           entrySide={activeExpedition.entrySide}
           playerGender={playerGender}
           timeOfDay={atmosphere.timeOfDay}
-          unlockedWormDig={hasGraveHint}
+          unlockedWormDig={
+            hasGraveHint || Boolean(activeExpedition.forceGoldenBossOverride)
+          }
           normalWorms={normalWorms}
           goldenWorms={goldenWorms}
           canQuickSkip={visitedScenes.has(
@@ -3137,7 +3176,10 @@ export function App() {
               ? activeExpedition.route.sceneB
               : activeExpedition.route.sceneA,
           )}
-          forceGoldenBoss={goldenBossDryCountRef.current >= 3}
+          forceGoldenBoss={
+            goldenBossDryCountRef.current >= 3 ||
+            Boolean(activeExpedition.forceGoldenBossOverride)
+          }
           initialMapIndexOverride={activeExpedition.initialMapIndexOverride}
           initialSpawnXOverride={activeExpedition.initialSpawnXOverride}
           autoStartKaiBoss={activeExpedition.autoStartKaiBoss}

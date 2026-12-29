@@ -68,7 +68,16 @@ type GoldenWormBossAction =
   | "headbutt"
   | "dive"
   | "needles"
-  | "whirlwind";
+  | "whirlwind"
+  | "form_muscle"
+  | "form_disco"
+  | "form_angel"
+  | "form_magical"
+  | "form_samurai"
+  | "form_chef"
+  | "form_knight"
+  | "king_hymn"
+  | "defeat";
 
 type GoldenBossAttack =
   | "fireball"
@@ -77,7 +86,14 @@ type GoldenBossAttack =
   | "headbutt"
   | "dive"
   | "needles"
-  | "whirlwind";
+  | "whirlwind"
+  | "form_muscle"
+  | "form_disco"
+  | "form_angel"
+  | "form_magical"
+  | "form_samurai"
+  | "form_chef"
+  | "form_knight";
 
 interface ActiveEnemy {
   id: string;
@@ -107,15 +123,27 @@ interface ActiveEnemy {
   bossTailX: number;
   bossTailX2: number | null;
   bossDiveTargetX: number;
+  bossKingUsed?: boolean;
+  bossFormBag?: GoldenBossAttack[];
+  bossMagicTargetX?: number;
 }
 
 interface EnemyBolt {
-  kind: "fireball" | "needle" | "shockwave";
+  kind:
+    | "fireball"
+    | "needle"
+    | "shockwave"
+    | "discoOrb"
+    | "angelFeather"
+    | "magicStar"
+    | "samuraiWave"
+    | "chefFlame";
   x: number;
   y: number;
   vx: number;
   vy: number;
   life: number;
+  variant?: number;
 }
 
 interface SlashVfx {
@@ -265,7 +293,7 @@ function createEnemyInstance(def: EnemySpawnDef): ActiveEnemy {
     spider: { w: 62, h: 50, hp: 66, vx: 136 },
     woodClaw: { w: 64, h: 64, hp: 74, vx: 112 },
     worm: { w: 58, h: 42, hp: 48, vx: 88 },
-    goldenWorm: { w: 126, h: 112, hp: 460, vx: 132 },
+    goldenWorm: { w: 126, h: 112, hp: 1200, vx: 132 },
     wraith: { w: 62, h: 80, hp: 110, vx: 116 },
   };
   const st = stats[def.kind];
@@ -297,6 +325,9 @@ function createEnemyInstance(def: EnemySpawnDef): ActiveEnemy {
     bossTailX: def.x,
     bossTailX2: null,
     bossDiveTargetX: def.x,
+    bossKingUsed: false,
+    bossFormBag: [],
+    bossMagicTargetX: def.x,
   };
 }
 
@@ -456,6 +487,27 @@ export function SideScrollExpeditionModal({
   const whiteKingFlashDialogStepRef = useRef(whiteKingFlashDialogStep);
   whiteKingFlashDialogStepRef.current = whiteKingFlashDialogStep;
 
+  const [kingHymnDialogStep, setKingHymnDialogStep] = useState<number | null>(
+    null,
+  );
+  const kingHymnDialogStepRef = useRef(kingHymnDialogStep);
+  kingHymnDialogStepRef.current = kingHymnDialogStep;
+
+  const KING_HYMN_SLIDES = [
+    {
+      speaker: "黃金國王蚯蚓",
+      accent: "gold" as const,
+      line: "「……凡塵的旅人啊，竟能將吾之千變黃金幻身逼至如斯境地。」",
+      subline: "【大地裂開鎏金殿堂，王者之冠自聖光中降臨】",
+    },
+    {
+      speaker: "黃金國王蚯蚓",
+      accent: "gold" as const,
+      line: "「既是如此，便以這曲『黃金王之謳歌』作為最後的禮讚——在終焉聖音之中領受王威吧！」",
+      subline: "【全場領域展開：黃金王之謳歌（無法迴避）】",
+    },
+  ];
+
   const WHITE_KING_FLASH_SLIDES = [
     {
       speaker: "白王・凱",
@@ -570,6 +622,8 @@ export function SideScrollExpeditionModal({
     (portal: PortalDef) => {
       if (warpingRef.current) return;
       warpingRef.current = true;
+      virtualActionRef.current.left = false;
+      virtualActionRef.current.right = false;
       setWarping(true);
       audioEngine.playFindChime(3);
 
@@ -674,8 +728,10 @@ export function SideScrollExpeditionModal({
   const handleRestartExpedition = () => {
     audioEngine.playWoodTap();
     warpingRef.current = false;
+    virtualActionRef.current.left = false;
+    virtualActionRef.current.right = false;
     setWarping(false);
-    goldenBossRolledRef.current = Math.random() < 0.18;
+    goldenBossRolledRef.current = forceGoldenBoss || Math.random() < 0.18;
     defeatedIdsRef.current.clear();
     hpRef.current = MAX_HP;
     setHp(MAX_HP);
@@ -697,6 +753,8 @@ export function SideScrollExpeditionModal({
     canvas.width = LOGICAL_W * dpr;
     canvas.height = LOGICAL_H * dpr;
     warpingRef.current = false;
+    virtualActionRef.current.left = false;
+    virtualActionRef.current.right = false;
     setWarping(false);
     canvas.focus({ preventScroll: true });
 
@@ -862,6 +920,35 @@ export function SideScrollExpeditionModal({
     imgGoldenNeedles.src = SCENE_ASSETS.goldenWormNeedlesSheet;
     const imgGoldenWhirlwind = new Image();
     imgGoldenWhirlwind.src = SCENE_ASSETS.goldenWormWhirlwindSheet;
+    const imgGoldenMuscle = new Image();
+    imgGoldenMuscle.src = SCENE_ASSETS.goldenWormMuscleSheet;
+    const imgGoldenDisco = new Image();
+    imgGoldenDisco.src = SCENE_ASSETS.goldenWormDiscoSheet;
+    const imgGoldenAngel = new Image();
+    imgGoldenAngel.src = SCENE_ASSETS.goldenWormAngelSheet;
+    const imgGoldenMagical = new Image();
+    imgGoldenMagical.src = SCENE_ASSETS.goldenWormMagicalSheet;
+    const imgGoldenSamurai = new Image();
+    imgGoldenSamurai.src = SCENE_ASSETS.goldenWormSamuraiSheet;
+    const imgGoldenChef = new Image();
+    imgGoldenChef.src = SCENE_ASSETS.goldenWormChefSheet;
+    const imgGoldenKnight = new Image();
+    imgGoldenKnight.src = SCENE_ASSETS.goldenWormKnightSheet;
+    const imgGoldenKing = new Image();
+    imgGoldenKing.src = SCENE_ASSETS.goldenWormKingSheet;
+    const imgGoldenDefeat = new Image();
+    imgGoldenDefeat.src = SCENE_ASSETS.goldenWormDefeatSheet;
+    const imgPurplePillar = new Image();
+    imgPurplePillar.src = SCENE_ASSETS.fxPurplePillarSheet;
+    const imgSakuraSlash = new Image();
+    imgSakuraSlash.src = SCENE_ASSETS.fxSakuraSlashSheet;
+    const imgSakuraWave = new Image();
+    imgSakuraWave.src = SCENE_ASSETS.fxSakuraWaveSheet;
+    const imgChefFoods = SCENE_ASSETS.chefFoodSprites.map((src) => {
+      const im = new Image();
+      im.src = src;
+      return im;
+    });
     const imgSilentBoss = new Image();
     imgSilentBoss.src = SCENE_ASSETS.bossSilentSwordsman;
     const imgSwordIdle = new Image();
@@ -1053,6 +1140,13 @@ export function SideScrollExpeditionModal({
     const vfxSilverKnight = loadGifFrames(SCENE_ASSETS.fxSilverKnightChargeGif);
     const imgWhiteCourtBg = new Image();
     imgWhiteCourtBg.src = SCENE_ASSETS.whiteCourtBg;
+    const imgGoldenOperaBg = new Image();
+    imgGoldenOperaBg.src = SCENE_ASSETS.goldenOperaBg;
+    const imgGoldenChoirs = SCENE_ASSETS.goldenChoirSheets.map((src) => {
+      const im = new Image();
+      im.src = src;
+      return im;
+    });
     const imgWhiteKingCrack = new Image();
     imgWhiteKingCrack.src = SCENE_ASSETS.whiteKingSlashCrack;
     const imgWhiteKingStar = new Image();
@@ -1164,13 +1258,14 @@ export function SideScrollExpeditionModal({
     let shakeAmp = 0;
     let hitstopTimer = 0;
     let beetleSummonTimer = 6.0;
+    let wormConcurrentHazardTimer = 2.6;
+    let wormConcurrentNextType: "tail" | "tornado" = "tail";
     let beetleSeq = 0;
 
     // 4-stage classic 2D Boss Intro state machine
-    let bossIntroStage: "none" | "emerge" | "title" | "hpFill" | "done" =
+    let bossIntroStage: "none" | "emerge" | "title" | "done" =
       isGoldenBossArena ? "emerge" : "none";
     let bossIntroElapsed = 0;
-    let lastHpTick = 0;
     let bossCutsceneTargetX: number | null = isGoldenBossArena ? 680 : null;
     if (isGoldenBossArena) {
       setMapReveal(null);
@@ -1202,6 +1297,33 @@ export function SideScrollExpeditionModal({
     const orbs: HealOrb[] = [];
     const ghosts: DashGhost[] = [];
     const hitRings: HitRing[] = [];
+    const kingHymnRings: Array<{
+      x: number;
+      y: number;
+      r: number;
+      maxR: number;
+      speed: number;
+      delay: number;
+      hit: boolean;
+    }> = [];
+    const wormLightningBolts: Array<{ x: number; warn: number; active: number }> = [];
+    const wormTailHazards: Array<{
+      x: number;
+      baseY: number;
+      timer: number;
+      duration: number;
+      struck: boolean;
+      facing: 1 | -1;
+    }> = [];
+    const wormTornadoHazards: Array<{
+      x: number;
+      y: number;
+      vx: number;
+      life: number;
+      maxLife: number;
+      patrolMin: number;
+      patrolMax: number;
+    }> = [];
     const leaves: LeafMote[] = [];
 
     const snowFlakes = Array.from({ length: 78 }, () => ({
@@ -1245,6 +1367,42 @@ export function SideScrollExpeditionModal({
       hitRings.push({ x, y, r: 8, maxR, color, life: maxLife, maxLife, starFlash });
     };
 
+    const finalizeGoldenWormDefeat = (en: ActiveEnemy) => {
+      en.alive = false;
+      defeatedIdsRef.current.add(en.id);
+      setKillsTotal(defeatedIdsRef.current.size);
+      onCollectWormRef.current?.("golden");
+      audioEngine.playCompleteFanfare();
+      const restoreTrack =
+        route.id === "canyon-cave" || route.id === "crossroads-grave"
+          ? "fukakukuraiido"
+          : "fjordnosundakaze";
+      audioEngine.playBgm(restoreTrack, { fadeInMs: 1100, fadeOutMs: 800 });
+      for (const other of enemies) {
+        if (other.alive && other.id.startsWith("boss-beetle-")) {
+          other.alive = false;
+          emitSparks(other.x, other.y - 26, "#fde047", 14);
+        }
+      }
+      for (const p of cfg.portals) {
+        spawnHitRing(p.x, p.y - 70, 120, "#fde047", 0.55, true);
+        emitSparks(p.x, p.y - 70, "#fde047", 24);
+      }
+      setBannerText("★ 黃金蚯蚓王已擊敗！前後傳點封印解除，獲得黃金蚯蚓 ×1！");
+      popups.push({
+        x: en.x,
+        y: en.y - 82,
+        vy: -58,
+        text: "★ +1 黃金蚯蚓！",
+        color: "#fde047",
+        life: 1.5,
+      });
+      orbs.push({ x: en.x, y: en.y - 26, vy: -190, life: 12 });
+      wormTailHazards.length = 0;
+      wormTornadoHazards.length = 0;
+      wormLightningBolts.length = 0;
+    };
+
     const damageEnemy = (
       en: ActiveEnemy,
       dmg: number,
@@ -1252,6 +1410,13 @@ export function SideScrollExpeditionModal({
       dir: number,
     ) => {
       if (!en.alive) return;
+      if (
+        en.kind === "goldenWorm" &&
+        (en.bossAction === "king_hymn" || en.bossAction === "defeat")
+      ) {
+        emitSparks(en.x, en.y - 64, "#fde047", 6);
+        return;
+      }
       en.hp -= dmg;
       en.hitFlash = 0.14;
       en.knockTimer = 0.16;
@@ -1294,6 +1459,40 @@ export function SideScrollExpeditionModal({
       });
 
       if (en.hp <= 0) {
+        if (en.kind === "goldenWorm" && !en.bossKingUsed) {
+          en.hp = 1;
+          en.alive = true;
+          en.bossKingUsed = true;
+          en.x = cfg.worldWidth * 0.5;
+          en.y = en.baseY;
+          en.vx = 0;
+          en.vy = 0;
+          en.bossAction = "king_hymn";
+          en.bossActionTimer = 0;
+          en.bossActionDuration = 5.6;
+          en.bossDidStrike = false;
+          bossCutsceneTargetX = cfg.worldWidth * 0.5;
+          wormTailHazards.length = 0;
+          wormTornadoHazards.length = 0;
+          wormLightningBolts.length = 0;
+          enemyBolts.length = 0;
+          for (const other of enemies) {
+            if (other.alive && other !== en) {
+              other.alive = false;
+              if (!other.id.startsWith("boss-beetle-")) {
+                defeatedIdsRef.current.add(other.id);
+                setKillsTotal(defeatedIdsRef.current.size);
+              }
+              emitSparks(other.x, other.y - 26, "#fde047", 14);
+            }
+          }
+          setKingHymnDialogStep(0);
+          setBannerText("👑 黃金蚯蚓喚醒「國王蚯蚓」真身！鎏金歌劇殿堂正在展開……");
+          triggerShake(9.5, 0.42);
+          spawnHitRing(en.x, en.y - 64, 190, "#fde047", 0.6, true);
+          emitSparks(en.x, en.y - 64, "#fde047", 40);
+          return;
+        }
         en.alive = false;
         const isBossSummon = en.id.startsWith("boss-beetle-");
         if (!isBossSummon) {
@@ -1353,32 +1552,8 @@ export function SideScrollExpeditionModal({
             life: 1.1,
           });
         } else if (en.kind === "goldenWorm") {
-          onCollectWormRef.current?.("golden");
-          audioEngine.playCompleteFanfare();
-          const restoreTrack =
-            route.id === "canyon-cave" || route.id === "crossroads-grave"
-              ? "fukakukuraiido"
-              : "fjordnosundakaze";
-          audioEngine.playBgm(restoreTrack, { fadeInMs: 1100, fadeOutMs: 800 });
-          for (const other of enemies) {
-            if (other.alive && other.id.startsWith("boss-beetle-")) {
-              other.alive = false;
-              emitSparks(other.x, other.y - 26, "#fde047", 14);
-            }
-          }
-          for (const p of cfg.portals) {
-            spawnHitRing(p.x, p.y - 70, 120, "#fde047", 0.55, true);
-            emitSparks(p.x, p.y - 70, "#fde047", 24);
-          }
-          setBannerText("★ 黃金蚯蚓王已擊敗！前後傳點封印解除，獲得黃金蚯蚓 ×1！");
-          popups.push({
-            x: en.x,
-            y: en.y - 82,
-            vy: -58,
-            text: "★ +1 黃金蚯蚓！",
-            color: "#fde047",
-            life: 1.5,
-          });
+          finalizeGoldenWormDefeat(en);
+          return;
         }
         if (isBossOrElite || Math.random() < 0.45) {
           orbs.push({ x: en.x, y: en.y - 26, vy: -190, life: 12 });
@@ -1516,6 +1691,11 @@ export function SideScrollExpeditionModal({
       if (
         warpingRef.current ||
         bossCutsceneTargetX !== null ||
+        pureAwakenDialogStepRef.current !== null ||
+        whiteKingFlashDialogStepRef.current !== null ||
+        kingHymnDialogStepRef.current !== null ||
+        silentBossDefeatStepRef.current !== null ||
+        activeNpcDialogRef.current !== null ||
         (silentBoss?.active && silentBoss.action === "whiteKingFlash") ||
         player.knockdownTimer > 0 ||
         player.dashCooldown > 0 ||
@@ -1531,15 +1711,17 @@ export function SideScrollExpeditionModal({
       audioEngine.playWoodTap();
     };
 
-    const damagePlayer = (knockDir: number) => {
+    const damagePlayer = (knockDir: number, unavoidable = false) => {
       // TODO: 暫時開啟玩家無敵供戰鬥測試，測完記得改回 false 或移除
       const TEMPORARY_PLAYER_GOD_MODE = true;
+      if (TEMPORARY_PLAYER_GOD_MODE || warpingRef.current) {
+        return;
+      }
       if (
-        TEMPORARY_PLAYER_GOD_MODE ||
-        warpingRef.current ||
-        player.invuln > 0 ||
-        player.dashTimer > 0 ||
-        player.knockdownTimer > 0
+        !unavoidable &&
+        (player.invuln > 0 ||
+          player.dashTimer > 0 ||
+          player.knockdownTimer > 0)
       ) {
         return;
       }
@@ -2424,31 +2606,19 @@ export function SideScrollExpeditionModal({
           }
         } else if (bossIntroStage === "title") {
           if (bossIntroElapsed >= 1.55) {
-            bossIntroStage = "hpFill";
-            bossIntroElapsed = 0;
-            lastHpTick = 0;
-            setBossTitleReveal(null);
-          }
-        } else if (bossIntroStage === "hpFill") {
-          const fillProg = Math.min(1, bossIntroElapsed / 1.15);
-          const displayHp = Math.round(fillProg * goldenBossAlive.maxHp);
-          if (bossIntroElapsed - lastHpTick > 0.14) {
-            lastHpTick = bossIntroElapsed;
-            audioEngine.playHintPing();
-          }
-          setBossHud({
-            hp: displayHp,
-            maxHp: goldenBossAlive.maxHp,
-            skillLabel: "⚡ 能量充盈中……",
-            filling: true,
-          });
-          if (fillProg >= 1) {
             bossIntroStage = "done";
+            bossIntroElapsed = 0;
+            setBossTitleReveal(null);
             bossCutsceneTargetX = null;
             goldenBossAlive.bossAction = "idle";
             goldenBossAlive.bossActionTimer = 0;
-            goldenBossAlive.bossActionDuration = 1.1;
+            goldenBossAlive.bossActionDuration = 0.7;
             setBossIntroLetterbox(false);
+            setBossHud({
+              hp: goldenBossAlive.hp,
+              maxHp: goldenBossAlive.maxHp,
+              skillLabel: "雪原地下霸主",
+            });
             setBannerText("⚔ 戰鬥開始！擊敗黃金蚯蚓王解除前後傳點封印！");
             audioEngine.playDoorPush();
             triggerShake(5, 0.18);
@@ -2461,14 +2631,18 @@ export function SideScrollExpeditionModal({
       }
       const dt =
         pureAwakenDialogStepRef.current !== null ||
-        whiteKingFlashDialogStepRef.current !== null
+        whiteKingFlashDialogStepRef.current !== null ||
+        kingHymnDialogStepRef.current !== null
           ? 0
           : hitstopTimer > 0
             ? rawDt * 0.18
             : rawDt;
 
       // 1. Player Physics
-      if (!warpingRef.current) {
+      if (warpingRef.current) {
+        player.dashTimer = 0;
+        player.vx = 0;
+      } else {
         const isWhiteKingCutscene = Boolean(
           silentBoss && silentBoss.active && silentBoss.action === "whiteKingFlash",
         );
@@ -2487,6 +2661,9 @@ export function SideScrollExpeditionModal({
         }
         if (player.dashCooldown > 0) {
           player.dashCooldown = Math.max(0, player.dashCooldown - dt);
+        }
+        if (player.dashTimer > 0) {
+          player.dashTimer = Math.max(0, player.dashTimer - dt);
         }
         if (player.jumpBuffer > 0) {
           player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
@@ -2518,7 +2695,6 @@ export function SideScrollExpeditionModal({
           player.x += player.vx * dt;
           player.y += player.vy * dt;
         } else if (player.dashTimer > 0) {
-          player.dashTimer = Math.max(0, player.dashTimer - dt);
           player.vx = player.dashDir * 780;
           player.vy = 0;
           ghosts.push({
@@ -2664,6 +2840,9 @@ export function SideScrollExpeditionModal({
       const isWhiteKingCamLocked = Boolean(
         silentBoss && silentBoss.active && silentBoss.action === "whiteKingFlash",
       );
+      const isKingHymnActive = enemies.some(
+        (e) => e.alive && e.kind === "goldenWorm" && e.bossAction === "king_hymn",
+      );
       if (isWhiteKingCamLocked && silentBoss) {
         const wkCam = Math.max(
           0,
@@ -2677,6 +2856,12 @@ export function SideScrollExpeditionModal({
           player.x = wkCam + 55;
           player.vx = 0;
         }
+      } else if (isKingHymnActive) {
+        const khCam = Math.max(
+          0,
+          Math.min(cfg.worldWidth - LOGICAL_W, cfg.worldWidth * 0.5 - LOGICAL_W * 0.5),
+        );
+        cameraX += (khCam - cameraX) * Math.min(1, Math.max(dt, rawDt) * 8);
       } else {
         const camFocusX =
           bossCutsceneTargetX !== null
@@ -2754,40 +2939,113 @@ export function SideScrollExpeditionModal({
           const dist = Math.abs(dx);
           const enraged = en.hp <= en.maxHp * 0.65;
 
-          beetleSummonTimer -= dt;
-          if (beetleSummonTimer <= 0) {
-            beetleSummonTimer = enraged ? 8.5 : 11.5;
-            const aliveBeetles = enemies.filter(
-              (other) => other.alive && other.kind === "frostWolf",
-            ).length;
-            if (aliveBeetles < 2) {
-              const summonCount = enraged && aliveBeetles === 0 ? 2 : 1;
-              for (let s = 0; s < summonCount; s += 1) {
-                beetleSeq += 1;
-                const offset = s === 0 ? -170 : 170;
-                const sx = Math.max(
-                  210,
-                  Math.min(cfg.worldWidth - 210, en.x + offset),
-                );
-                const summoned = createEnemyInstance({
-                  id: `boss-beetle-${beetleSeq}`,
-                  kind: "frostWolf",
-                  x: sx,
-                  y: cfg.groundY,
-                  patrolMin: 180,
-                  patrolMax: cfg.worldWidth - 180,
-                });
-                summoned.vy = -260;
-                enemies.push(summoned);
-                spawnHitRing(sx, cfg.groundY - 16, 72, "#fde047", 0.38, false);
-                emitSparks(sx, cfg.groundY - 20, "#fbbf24", 16);
+          if (
+            en.bossAction !== "king_hymn" &&
+            en.bossAction !== "defeat"
+          ) {
+            beetleSummonTimer -= dt;
+            if (beetleSummonTimer <= 0) {
+              beetleSummonTimer = enraged ? 8.5 : 11.5;
+              const aliveBeetles = enemies.filter(
+                (other) => other.alive && other.kind === "frostWolf",
+              ).length;
+              if (aliveBeetles < 2) {
+                const summonCount = enraged && aliveBeetles === 0 ? 2 : 1;
+                for (let s = 0; s < summonCount; s += 1) {
+                  beetleSeq += 1;
+                  const offset = s === 0 ? -170 : 170;
+                  const sx = Math.max(
+                    210,
+                    Math.min(cfg.worldWidth - 210, en.x + offset),
+                  );
+                  const summoned = createEnemyInstance({
+                    id: `boss-beetle-${beetleSeq}`,
+                    kind: "frostWolf",
+                    x: sx,
+                    y: cfg.groundY,
+                    patrolMin: 180,
+                    patrolMax: cfg.worldWidth - 180,
+                  });
+                  summoned.vy = -260;
+                  enemies.push(summoned);
+                  spawnHitRing(sx, cfg.groundY - 16, 72, "#fde047", 0.38, false);
+                  emitSparks(sx, cfg.groundY - 20, "#fbbf24", 16);
+                }
+                setBannerText("🪲 黃金蚯蚓王從地底召喚了黃金甲蟲助陣！");
               }
-              setBannerText("🪲 黃金蚯蚓王從地底召喚了黃金甲蟲助陣！");
+            }
+          }
+
+          // Independent concurrent Tail Piercing & Tornado hazards while costumed body fights!
+          if (
+            (bossIntroStage === "none" || bossIntroStage === "done") &&
+            en.bossAction !== "king_hymn" &&
+            en.bossAction !== "defeat" &&
+            en.bossAction !== "emerge" &&
+            en.bossAction !== "intro_roar"
+          ) {
+            wormConcurrentHazardTimer -= dt;
+            if (wormConcurrentHazardTimer <= 0) {
+              wormConcurrentHazardTimer = enraged ? 3.2 : 4.3;
+              if (
+                wormConcurrentNextType === "tail" &&
+                en.bossAction !== "tailwhip"
+              ) {
+                wormConcurrentNextType = "tornado";
+                const tx1 = Math.max(
+                  en.patrolMin - 60,
+                  Math.min(en.patrolMax + 60, player.x + (Math.random() < 0.5 ? 10 : -10)),
+                );
+                wormTailHazards.push({
+                  x: tx1,
+                  baseY: en.baseY,
+                  timer: 0,
+                  duration: enraged ? 1.05 : 1.18,
+                  struck: false,
+                  facing: player.x >= tx1 ? 1 : -1,
+                });
+                if (enraged) {
+                  const tx2 = Math.max(
+                    en.patrolMin - 50,
+                    Math.min(en.patrolMax + 50, tx1 + (player.x > en.x ? 190 : -190)),
+                  );
+                  wormTailHazards.push({
+                    x: tx2,
+                    baseY: en.baseY,
+                    timer: 0,
+                    duration: 1.05,
+                    struck: false,
+                    facing: player.x >= tx2 ? 1 : -1,
+                  });
+                }
+              } else if (en.bossAction !== "whirlwind") {
+                wormConcurrentNextType = "tail";
+                const spawnX = Math.max(
+                  en.patrolMin - 50,
+                  Math.min(
+                    en.patrolMax + 50,
+                    en.x + (player.x >= en.x ? -160 : 160),
+                  ),
+                );
+                wormTornadoHazards.push({
+                  x: spawnX,
+                  y: en.baseY,
+                  vx: (player.x >= spawnX ? 1 : -1) * (enraged ? 245 : 195),
+                  life: enraged ? 2.6 : 2.2,
+                  maxLife: enraged ? 2.6 : 2.2,
+                  patrolMin: en.patrolMin - 80,
+                  patrolMax: en.patrolMax + 80,
+                });
+                spawnHitRing(spawnX, en.baseY - 48, 86, "#fde047", 0.34, false);
+              }
             }
           }
 
           en.bossActionTimer += dt;
           const prog = Math.min(1, en.bossActionTimer / Math.max(0.1, en.bossActionDuration));
+
+          // Always keep the boss's head facing the player
+          en.facing = dx >= 0 ? 1 : -1;
 
           if (en.bossAction === "emerge" || en.bossAction === "intro_roar") {
             if (prog >= 1) {
@@ -2803,33 +3061,66 @@ export function SideScrollExpeditionModal({
                 Math.min(en.patrolMax + 70, en.x + en.facing * moveSpd * dt),
               );
               if (prog >= 1) {
-                const choices: GoldenBossAttack[] =
-                  dist < 190
-                    ? ["headbutt", "whirlwind", "tailwhip", "bite", "dive", "needles"]
-                    : ["needles", "fireball", "dive", "whirlwind", "tailwhip", "headbutt"];
-                const filtered = choices.filter((c) => c !== en.bossLastAttack);
-                const nextAtk =
-                  filtered[Math.floor(Math.random() * filtered.length)] ?? "needles";
+                const newFormPool: GoldenBossAttack[] = [
+                  "form_muscle",
+                  "form_disco",
+                  "form_angel",
+                  "form_magical",
+                  "form_samurai",
+                  "form_chef",
+                  "form_knight",
+                ];
+                let nextAtk: GoldenBossAttack;
+                if (Math.random() < 0.8) {
+                  if (!en.bossFormBag || en.bossFormBag.length === 0) {
+                    const bag = [...newFormPool];
+                    for (let i = bag.length - 1; i > 0; i -= 1) {
+                      const j = Math.floor(Math.random() * (i + 1));
+                      const tmp = bag[i]!;
+                      bag[i] = bag[j]!;
+                      bag[j] = tmp;
+                    }
+                    en.bossFormBag = bag;
+                  }
+                  nextAtk = en.bossFormBag.pop() ?? "form_muscle";
+                } else {
+                  const choices: GoldenBossAttack[] =
+                    dist < 190
+                      ? ["headbutt", "whirlwind", "tailwhip", "bite", "dive", "needles"]
+                      : ["needles", "fireball", "dive", "whirlwind", "tailwhip", "headbutt"];
+                  const filtered = choices.filter((c) => c !== en.bossLastAttack);
+                  nextAtk =
+                    filtered[Math.floor(Math.random() * filtered.length)] ?? "needles";
+                }
                 en.bossLastAttack = nextAtk;
                 en.bossAction = nextAtk;
                 en.bossActionTimer = 0;
                 en.bossActionDuration =
                   nextAtk === "whirlwind"
-                    ? 1.35
-                    : nextAtk === "dive"
-                      ? 1.18
-                      : nextAtk === "tailwhip"
-                        ? enraged
-                          ? 0.96
-                          : 1.08
-                        : nextAtk === "headbutt"
-                          ? 0.95
-                          : nextAtk === "needles"
-                            ? 0.92
-                            : nextAtk === "fireball"
-                              ? 0.94
-                              : 0.82;
+                    ? 1.45
+                    : nextAtk === "form_disco"
+                      ? 2.4
+                      : nextAtk === "form_magical"
+                        ? 2.3
+                        : nextAtk === "form_angel" || nextAtk === "form_chef" || nextAtk === "form_knight"
+                          ? 2.2
+                          : nextAtk === "form_muscle" || nextAtk === "form_samurai"
+                            ? 2.1
+                            : nextAtk === "dive"
+                              ? 1.25
+                              : nextAtk === "tailwhip"
+                                ? enraged
+                                  ? 0.96
+                                  : 1.08
+                                : nextAtk === "headbutt"
+                                  ? 0.95
+                                  : nextAtk === "needles"
+                                    ? 0.92
+                                    : nextAtk === "fireball"
+                                      ? 0.94
+                                      : 0.82;
                 en.bossDidStrike = false;
+                en.bossTailX2 = null;
                 en.facing = dx >= 0 ? 1 : -1;
                 if (nextAtk === "tailwhip") {
                   en.bossTailX = Math.max(
@@ -2847,6 +3138,11 @@ export function SideScrollExpeditionModal({
                     : null;
                 } else if (nextAtk === "dive") {
                   en.bossDiveTargetX = Math.max(
+                    en.patrolMin - 40,
+                    Math.min(en.patrolMax + 40, player.x),
+                  );
+                } else if (nextAtk === "form_magical") {
+                  en.bossMagicTargetX = Math.max(
                     en.patrolMin - 40,
                     Math.min(en.patrolMax + 40, player.x),
                   );
@@ -3021,6 +3317,366 @@ export function SideScrollExpeditionModal({
                 en.bossActionTimer = 0;
                 en.bossActionDuration = enraged ? 0.46 : 0.74;
               }
+            } else if (en.bossAction === "form_muscle") {
+              // Pulsing Muscle Repulsion Aura: forcefully knocks back nearby players (2x range)!
+              if (
+                Math.abs(player.x - en.x) <= 440 &&
+                Math.abs(player.y - en.baseY) <= 260
+              ) {
+                const pushDir = player.x >= en.x ? 1 : -1;
+                player.vx = pushDir * 560;
+                if (player.grounded) {
+                  player.vy = -250;
+                  player.grounded = false;
+                }
+                if (Math.random() < 0.35) {
+                  spawnHitRing(en.x, en.y - 68, 320, "#fbbf24", 0.28, false);
+                  emitSparks(player.x, player.y - 36, "#fde047", 8);
+                }
+              }
+              const triggerMuscleSlam = (power: number) => {
+                audioEngine.playDoorPush();
+                triggerShake(10 * power, 0.32);
+                spawnHitRing(en.x, en.baseY - 18, 390 * power, "#fde047", 0.48, true);
+                emitSparks(en.x, en.baseY - 24, "#fbbf24", 34);
+                for (const dir of [-1, 1] as const) {
+                  enemyBolts.push({
+                    kind: "shockwave",
+                    x: en.x + dir * 34,
+                    y: en.baseY - 18,
+                    vx: dir * (enraged ? 510 : 420) * power,
+                    vy: 0,
+                    life: 2.1,
+                  });
+                }
+                if (
+                  Math.abs(player.x - en.x) <= 310 * power &&
+                  Math.abs(player.y - en.baseY) <= 180
+                ) {
+                  damagePlayer(player.x >= en.x ? 1 : -1);
+                }
+              };
+              if (!en.bossDidStrike && prog >= 0.36) {
+                en.bossDidStrike = true;
+                triggerMuscleSlam(1);
+              }
+              if (en.bossTailX2 === null && prog >= 0.72) {
+                en.bossTailX2 = 1;
+                triggerMuscleSlam(1.18);
+              }
+              if (prog >= 1) {
+                en.bossTailX2 = null;
+                en.bossAction = "idle";
+                en.bossActionTimer = 0;
+                en.bossActionDuration = enraged ? 0.46 : 0.74;
+              }
+            } else if (en.bossAction === "form_disco") {
+              const emitDiscoBurst = (offsetAngle: number) => {
+                audioEngine.playWoodTap();
+                const count = enraged ? 10 : 8;
+                const spd = enraged ? 460 : 390;
+                for (let i = 0; i < count; i += 1) {
+                  const ang = offsetAngle + (i / count) * Math.PI * 2;
+                  enemyBolts.push({
+                    kind: "discoOrb",
+                    x: en.x,
+                    y: en.y - 68,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    life: 2.2,
+                  });
+                }
+                spawnHitRing(en.x, en.y - 68, 135, "#f472b6", 0.38, true);
+                emitSparks(en.x, en.y - 68, "#fde047", 22);
+              };
+              if (!en.bossDidStrike && prog >= 0.24) {
+                en.bossDidStrike = true;
+                emitDiscoBurst(0);
+              }
+              if (en.bossTailX2 === null && prog >= 0.52) {
+                en.bossTailX2 = 1;
+                emitDiscoBurst(Math.PI / 8);
+              }
+              if (en.bossTailX2 === 1 && prog >= 0.8) {
+                en.bossTailX2 = 2;
+                emitDiscoBurst(Math.PI / 4);
+              }
+              if (prog >= 1) {
+                en.bossTailX2 = null;
+                en.bossAction = "idle";
+                en.bossActionTimer = 0;
+                en.bossActionDuration = enraged ? 0.46 : 0.74;
+              }
+            } else if (en.bossAction === "form_angel") {
+              const triggerPurplePillars = (sweepDir: 1 | -1, count: number) => {
+                audioEngine.playDoorPush();
+                const center = Math.max(220, Math.min(cfg.worldWidth - 220, player.x));
+                const startX = center - sweepDir * ((count - 1) * 0.5 * 145);
+                for (let idx = 0; idx < count; idx += 1) {
+                  wormLightningBolts.push({
+                    x: Math.max(
+                      120,
+                      Math.min(cfg.worldWidth - 120, startX + sweepDir * idx * 145),
+                    ),
+                    warn: 0.54 + idx * 0.1,
+                    active: 0,
+                  });
+                }
+                spawnHitRing(en.x, en.y - 84, 150, "#c084fc", 0.42, true);
+                emitSparks(en.x, en.y - 84, "#d8b4fe", 22);
+              };
+              if (!en.bossDidStrike && prog >= 0.28) {
+                en.bossDidStrike = true;
+                triggerPurplePillars(en.facing, enraged ? 7 : 6);
+              }
+              if (prog >= 1) {
+                en.bossTailX2 = null;
+                en.bossAction = "idle";
+                en.bossActionTimer = 0;
+                en.bossActionDuration = enraged ? 0.46 : 0.74;
+              }
+            } else if (en.bossAction === "form_magical") {
+              if (prog < 0.42) {
+                const curTarget = en.bossMagicTargetX ?? player.x;
+                en.bossMagicTargetX = curTarget + (player.x - curTarget) * Math.min(1, dt * 4.5);
+              }
+              const targetX = en.bossMagicTargetX ?? player.x;
+              if (!en.bossDidStrike && prog >= 0.66) {
+                en.bossDidStrike = true;
+                audioEngine.playDoorPush();
+                triggerShake(9.5, 0.34);
+                spawnHitRing(targetX, en.baseY - 24, 185, "#f472b6", 0.55, true);
+                emitSparks(targetX, en.baseY - 48, "#fde047", 36);
+                const starCount = enraged ? 8 : 6;
+                for (let s = 0; s < starCount; s += 1) {
+                  const ang = (s / starCount) * Math.PI * 2;
+                  enemyBolts.push({
+                    kind: "magicStar",
+                    x: targetX,
+                    y: en.baseY - 48,
+                    vx: Math.cos(ang) * 340,
+                    vy: -140 + Math.sin(ang) * 210,
+                    life: 1.9,
+                  });
+                }
+                if (
+                  Math.abs(player.x - targetX) <= 112 &&
+                  Math.abs(player.y - en.baseY) <= 145
+                ) {
+                  damagePlayer(player.x >= targetX ? 1 : -1);
+                }
+                for (const plat of cfg.platforms) {
+                  const px = plat.x + plat.w * 0.5;
+                  spawnHitRing(px, plat.y - 24, 150, "#f472b6", 0.52, true);
+                  emitSparks(px, plat.y - 36, "#fde047", 24);
+                  const platStars = enraged ? 5 : 4;
+                  for (let ps = 0; ps < platStars; ps += 1) {
+                    const ang = (ps / platStars) * Math.PI * 2;
+                    enemyBolts.push({
+                      kind: "magicStar",
+                      x: px,
+                      y: plat.y - 42,
+                      vx: Math.cos(ang) * 310,
+                      vy: -130 + Math.sin(ang) * 190,
+                      life: 1.85,
+                    });
+                  }
+                  if (
+                    Math.abs(player.x - px) <= Math.max(90, plat.w * 0.52) &&
+                    Math.abs(player.y - plat.y) <= 135
+                  ) {
+                    damagePlayer(player.x >= px ? 1 : -1);
+                  }
+                }
+              }
+              if (prog >= 1) {
+                en.bossAction = "idle";
+                en.bossActionTimer = 0;
+                en.bossActionDuration = enraged ? 0.46 : 0.74;
+              }
+            } else if (en.bossAction === "form_samurai") {
+              if (prog >= 0.4 && prog <= 0.62) {
+                const dashSpd = enraged ? 680 : 580;
+                en.x = Math.max(
+                  en.patrolMin - 85,
+                  Math.min(en.patrolMax + 85, en.x + en.facing * dashSpd * dt),
+                );
+                if (!en.bossDidStrike && prog >= 0.44) {
+                  en.bossDidStrike = true;
+                  audioEngine.playDoorPush();
+                  triggerShake(8, 0.24);
+                  spawnHitRing(en.x + en.facing * 52, en.y - 46, 140, "#fde047", 0.36, true);
+                  enemyBolts.push({
+                    kind: "samuraiWave",
+                    x: en.x + en.facing * 42,
+                    y: en.baseY - 44,
+                    vx: en.facing * (enraged ? 650 : 550),
+                    vy: 0,
+                    life: 1.9,
+                  });
+                  if (
+                    Math.abs(player.x - en.x) <= 130 &&
+                    Math.abs(player.y - 36 - (en.y - 48)) <= 88
+                  ) {
+                    damagePlayer(en.facing);
+                  }
+                }
+              }
+              if (en.bossTailX2 === null && prog >= 0.74) {
+                en.bossTailX2 = 1;
+                audioEngine.playDoorPush();
+                triggerShake(8.5, 0.26);
+                spawnHitRing(en.x + en.facing * 46, en.y - 48, 155, "#ffffff", 0.38, true);
+                enemyBolts.push({
+                  kind: "samuraiWave",
+                  x: en.x + en.facing * 42,
+                  y: en.baseY - 46,
+                  vx: en.facing * (enraged ? 700 : 600),
+                  vy: 0,
+                  life: 2.0,
+                });
+              }
+              if (prog >= 1) {
+                en.bossTailX2 = null;
+                en.bossAction = "idle";
+                en.bossActionTimer = 0;
+                en.bossActionDuration = enraged ? 0.44 : 0.72;
+              }
+            } else if (en.bossAction === "form_chef") {
+              const throwWokVolley = (spdBoost: number) => {
+                audioEngine.playDoorPush();
+                const count = enraged ? 6 : 5;
+                for (let f = 0; f < count; f += 1) {
+                  const spreadVx = en.facing * (190 + f * 92) * spdBoost;
+                  enemyBolts.push({
+                    kind: "chefFlame",
+                    x: en.x + en.facing * 38,
+                    y: en.y - 78,
+                    vx: spreadVx,
+                    vy: -330 - (f % 3) * 80,
+                    life: 2.6,
+                    variant: (f + (en.bossTailX2 ? 2 : 0)) % 5,
+                  });
+                }
+                spawnHitRing(en.x + en.facing * 38, en.y - 78, 110, "#fb923c", 0.36, true);
+                emitSparks(en.x + en.facing * 38, en.y - 78, "#fb923c", 28);
+              };
+              if (!en.bossDidStrike && prog >= 0.34) {
+                en.bossDidStrike = true;
+                throwWokVolley(1);
+              }
+              if (en.bossTailX2 === null && prog >= 0.7) {
+                en.bossTailX2 = 1;
+                throwWokVolley(1.12);
+              }
+              if (prog >= 1) {
+                en.bossTailX2 = null;
+                en.bossAction = "idle";
+                en.bossActionTimer = 0;
+                en.bossActionDuration = enraged ? 0.46 : 0.74;
+              }
+            } else if (en.bossAction === "form_knight") {
+              // Fast 3-pass left-right horizontal dashes across the arena
+              const dashSpd = enraged ? 980 : 840;
+              if (prog < 0.15) {
+                if (!en.bossDidStrike) {
+                  en.bossDidStrike = true;
+                  en.bossTailX2 = dx >= 0 ? 1 : -1;
+                  audioEngine.playDoorPush();
+                  spawnHitRing(en.x, en.y - 48, 125, "#fde047", 0.34, true);
+                }
+              } else {
+                const phaseIdx = prog < 0.42 ? 0 : prog < 0.7 ? 1 : 2;
+                const baseDir = en.bossTailX2 === -1 ? -1 : 1;
+                const dashDir = phaseIdx % 2 === 0 ? baseDir : -baseDir;
+                const nextX = en.x + dashDir * dashSpd * dt;
+                if (nextX <= en.patrolMin - 90) {
+                  en.x = en.patrolMin - 90;
+                  en.bossTailX2 = phaseIdx % 2 === 0 ? 1 : -1;
+                } else if (nextX >= en.patrolMax + 90) {
+                  en.x = en.patrolMax + 90;
+                  en.bossTailX2 = phaseIdx % 2 === 0 ? -1 : 1;
+                } else {
+                  en.x = nextX;
+                }
+                if (Math.random() < 0.65) {
+                  emitSparks(
+                    en.x - dashDir * 36,
+                    en.y - 48 + (Math.random() - 0.5) * 32,
+                    "#fde047",
+                    3,
+                  );
+                }
+                if (
+                  Math.abs(player.x - en.x) <= 98 &&
+                  Math.abs(player.y - 36 - (en.y - 48)) <= 84
+                ) {
+                  damagePlayer(dashDir);
+                }
+              }
+              if (prog >= 1) {
+                en.bossTailX2 = null;
+                en.bossAction = "idle";
+                en.bossActionTimer = 0;
+                en.bossActionDuration = enraged ? 0.46 : 0.74;
+              }
+            } else if (en.bossAction === "king_hymn") {
+              en.x = cfg.worldWidth * 0.5;
+              en.y = en.baseY;
+              en.vx = 0;
+              en.vy = 0;
+              if (Math.random() < 0.55) {
+                emitSparks(
+                  en.x + (Math.random() - 0.5) * 90,
+                  en.y - 35 - Math.random() * 85,
+                  "#fde047",
+                  3,
+                );
+              }
+              if (!en.bossDidStrike && prog >= 0.22) {
+                en.bossDidStrike = true;
+                audioEngine.playDoorPush();
+                triggerShake(13, 0.95);
+                const maxR = Math.max(cfg.worldWidth, 2400);
+                for (let k = 0; k < 5; k += 1) {
+                  kingHymnRings.push({
+                    x: en.x,
+                    y: en.y - 64,
+                    r: 18,
+                    maxR,
+                    speed: 820,
+                    delay: k * 0.56,
+                    hit: false,
+                  });
+                }
+              }
+              if (prog >= 1) {
+                bossCutsceneTargetX = null;
+                en.hp = 0;
+                en.bossAction = "defeat";
+                en.bossActionTimer = 0;
+                en.bossActionDuration = 2.0;
+                en.bossDidStrike = false;
+                en.vx = 0;
+                en.vy = 0;
+                setBannerText("🌀 黃金蟲王不敵旅人，正穿越紫色裂隙遁逃……");
+                spawnHitRing(en.x, en.y - 68, 160, "#c084fc", 0.5, true);
+              }
+            } else if (en.bossAction === "defeat") {
+              en.vx = 0;
+              en.vy = 0;
+              en.y = en.baseY;
+              if (Math.random() < 0.5) {
+                emitSparks(
+                  en.x + (Math.random() - 0.5) * 80,
+                  en.y - 30 - Math.random() * 85,
+                  "#c084fc",
+                  2,
+                );
+              }
+              if (prog >= 1) {
+                finalizeGoldenWormDefeat(en);
+              }
             }
         } else if (en.knockTimer > 0) {
           en.knockTimer = Math.max(0, en.knockTimer - dt);
@@ -3132,12 +3788,21 @@ export function SideScrollExpeditionModal({
         const eb = enemyBolts[i]!;
         eb.x += eb.vx * dt;
         eb.y += eb.vy * dt;
-        if (eb.kind === "fireball") {
-          eb.vy += 190 * dt;
+        if (eb.kind === "fireball" || eb.kind === "chefFlame") {
+          eb.vy += (eb.kind === "chefFlame" ? 260 : 190) * dt;
         }
         eb.life -= dt;
 
-        const hitRadius = eb.kind === "shockwave" ? 34 : eb.kind === "needle" ? 20 : 28;
+        const hitRadius =
+          eb.kind === "samuraiWave"
+            ? 42
+            : eb.kind === "shockwave"
+              ? 34
+              : eb.kind === "needle"
+                ? 20
+                : eb.kind === "discoOrb" || eb.kind === "angelFeather" || eb.kind === "magicStar"
+                  ? 23
+                  : 28;
         if (
           Math.hypot(player.x - eb.x, player.y - 36 - eb.y) <= hitRadius
         ) {
@@ -3147,9 +3812,13 @@ export function SideScrollExpeditionModal({
           continue;
         }
         if (
-          (eb.kind === "fireball" && eb.y >= cfg.groundY - 6) ||
+          ((eb.kind === "fireball" || eb.kind === "chefFlame") &&
+            eb.y >= cfg.groundY - 6) ||
           eb.life <= 0
         ) {
+          if (eb.kind === "chefFlame" && eb.y >= cfg.groundY - 6) {
+            spawnHitRing(eb.x, cfg.groundY - 8, 52, "#fb923c", 0.28, false);
+          }
           emitSparks(eb.x, Math.min(cfg.groundY - 6, eb.y), "#f97316", 8);
           enemyBolts.splice(i, 1);
         }
@@ -4673,6 +5342,83 @@ export function SideScrollExpeditionModal({
         hr.r = 8 + (hr.maxR - 8) * (1 - Math.pow(1 - p, 2));
         if (hr.life <= 0) hitRings.splice(i, 1);
       }
+      for (let i = kingHymnRings.length - 1; i >= 0; i -= 1) {
+        const kr = kingHymnRings[i]!;
+        if (kr.delay > 0) {
+          kr.delay -= dt;
+          continue;
+        }
+        kr.r += kr.speed * dt;
+        const distToPlayer = Math.hypot(player.x - kr.x, (player.y - 36) - kr.y);
+        if (!kr.hit && kr.r >= distToPlayer - 24) {
+          kr.hit = true;
+          damagePlayer(player.x >= kr.x ? 1 : -1, true);
+        }
+        if (kr.r >= kr.maxR) {
+          kingHymnRings.splice(i, 1);
+        }
+      }
+      for (let i = wormLightningBolts.length - 1; i >= 0; i -= 1) {
+        const lb = wormLightningBolts[i]!;
+        if (lb.warn > 0) {
+          lb.warn -= dt;
+          if (lb.warn <= 0) {
+            lb.active = 0.85;
+            audioEngine.playDoorSlam();
+            triggerShake(6.5, 0.16);
+            emitSparks(lb.x, cfg.groundY - 40, "#c084fc", 16);
+          }
+        } else {
+          lb.active -= dt;
+          if (lb.active > 0 && Math.abs(player.x - lb.x) <= 44) {
+            damagePlayer(player.x >= lb.x ? 1 : -1);
+          }
+          if (lb.active <= 0) {
+            wormLightningBolts.splice(i, 1);
+          }
+        }
+      }
+      for (let i = wormTailHazards.length - 1; i >= 0; i -= 1) {
+        const th = wormTailHazards[i]!;
+        th.timer += dt;
+        const tProg = th.timer / Math.max(0.1, th.duration);
+        if (!th.struck && tProg >= 0.48) {
+          th.struck = true;
+          audioEngine.playDoorPush();
+          triggerShake(7, 0.2);
+          spawnHitRing(th.x, th.baseY - 30, 128, "#fde047", 0.38, true);
+          emitSparks(th.x, th.baseY - 40, "#fde047", 24);
+          if (
+            Math.abs(player.x - th.x) <= 78 &&
+            Math.abs(player.y - th.baseY) <= 130
+          ) {
+            damagePlayer(player.x >= th.x ? 1 : -1);
+          }
+        }
+        if (tProg >= 1) {
+          wormTailHazards.splice(i, 1);
+        }
+      }
+      for (let i = wormTornadoHazards.length - 1; i >= 0; i -= 1) {
+        const tr = wormTornadoHazards[i]!;
+        tr.life -= dt;
+        const chaseDir = player.x >= tr.x ? 1 : -1;
+        const targetVx = chaseDir * 225;
+        tr.vx += (targetVx - tr.vx) * Math.min(1, dt * 3.5);
+        tr.x = Math.max(tr.patrolMin, Math.min(tr.patrolMax, tr.x + tr.vx * dt));
+        if (Math.random() < 0.45) {
+          emitSparks(tr.x + (Math.random() - 0.5) * 56, tr.y - 54, "#fde047", 2);
+        }
+        if (
+          Math.abs(player.x - tr.x) <= 68 &&
+          Math.abs(player.y - 36 - (tr.y - 54)) <= 84
+        ) {
+          damagePlayer(player.x >= tr.x ? 1 : -1);
+        }
+        if (tr.life <= 0) {
+          wormTornadoHazards.splice(i, 1);
+        }
+      }
       for (let i = leaves.length - 1; i >= 0; i -= 1) {
         const lv = leaves[i]!;
         lv.x += lv.vx * dt;
@@ -4731,9 +5477,27 @@ export function SideScrollExpeditionModal({
                           ? "📍 扇形金針連射！"
                           : activeBoss.bossAction === "whirlwind"
                             ? "🌪 黃金旋風暴！"
-                            : activeBoss.hp <= activeBoss.maxHp * 0.65
-                              ? "💢 狂暴階段"
-                              : "雪原地下霸主";
+                            : activeBoss.bossAction === "form_muscle"
+                              ? "💪 星眼肌肉・霸體氣場擊退！"
+                              : activeBoss.bossAction === "form_disco"
+                                ? "🪩 迪斯可舞動・炫光連環！"
+                                : activeBoss.bossAction === "form_angel"
+                                  ? "🪽 墮天使・紫電升空雷柱！"
+                                  : activeBoss.bossAction === "form_magical"
+                                    ? "✨ 魔法蟲少女・星願法陣！"
+                                    : activeBoss.bossAction === "form_samurai"
+                                      ? "⚔️ 武士黃蟲・居合劍氣！"
+                                      : activeBoss.bossAction === "form_chef"
+                                        ? "🍳 廚師蠕蟲・飛天食材轟炸！"
+                                        : activeBoss.bossAction === "form_knight"
+                                          ? "🛡️ 像素騎士・疾風左右橫衝！"
+                                          : activeBoss.bossAction === "king_hymn"
+                                            ? "👑 國王蚯蚓・終焉聖歌（無法迴避！）"
+                                            : activeBoss.bossAction === "defeat"
+                                              ? "🌀 黃金蟲王・穿越紫色裂隙……"
+                                              : activeBoss.hp <= activeBoss.maxHp * 0.65
+                                              ? "💢 狂暴階段"
+                                              : "雪原地下霸主";
             setBossHud({
               hp: activeBoss.hp,
               maxHp: activeBoss.maxHp,
@@ -7295,6 +8059,122 @@ export function SideScrollExpeditionModal({
         ctx.restore();
       }
 
+      // King Earthworm Hymn: Dialogue -> Space-Warp Domain Replacement (Gilded Opera Hall)
+      const kingHymnWorm = enemies.find(
+        (e) => e.alive && e.kind === "goldenWorm" && e.bossAction === "king_hymn",
+      );
+      if (kingHymnWorm) {
+        const khProg =
+          kingHymnWorm.bossActionTimer / Math.max(0.1, kingHymnWorm.bossActionDuration);
+        const isKhDialog = kingHymnDialogStepRef.current !== null;
+        const midY = LOGICAL_H * 0.5;
+        if (isKhDialog) {
+          ctx.save();
+          ctx.fillStyle = "rgba(8, 10, 18, 0.45)";
+          ctx.fillRect(cameraX - 40, -40, LOGICAL_W + 80, LOGICAL_H + 80);
+          ctx.restore();
+        } else if (
+          imgGoldenOperaBg.complete &&
+          imgGoldenOperaBg.naturalWidth > 0
+        ) {
+          const fadeOutAlpha =
+            khProg < 0.86 ? 1 : Math.max(0, 1 - (khProg - 0.86) / 0.14);
+          if (khProg < 0.14) {
+            const warpP = khProg / 0.14;
+            const warpAmp = (1 - warpP) * 85;
+            const slices = 16;
+            const sliceH = LOGICAL_H / slices;
+            const srcSliceH = imgGoldenOperaBg.naturalHeight / slices;
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, warpP * 1.35);
+            for (let si = 0; si < slices; si += 1) {
+              const shiftX = Math.sin(si * 0.9 + khProg * 42) * warpAmp;
+              const scaleY =
+                1 + Math.cos(si * 0.7 + khProg * 30) * (1 - warpP) * 0.18;
+              ctx.drawImage(
+                imgGoldenOperaBg,
+                0,
+                si * srcSliceH,
+                imgGoldenOperaBg.naturalWidth,
+                srcSliceH,
+                cameraX + shiftX,
+                si * sliceH - (sliceH * (scaleY - 1)) / 2,
+                LOGICAL_W,
+                sliceH * scaleY + 1,
+              );
+            }
+            ctx.globalCompositeOperation = "lighter";
+            ctx.strokeStyle = `rgba(253, 224, 71, ${(0.75 * (1 - warpP)).toFixed(2)})`;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.ellipse(
+              cameraX + LOGICAL_W * 0.5,
+              midY,
+              120 + warpP * 560,
+              70 + warpP * 340,
+              0,
+              0,
+              Math.PI * 2,
+            );
+            ctx.stroke();
+            ctx.restore();
+          } else if (fadeOutAlpha > 0.01) {
+            ctx.save();
+            ctx.globalAlpha = fadeOutAlpha;
+            ctx.drawImage(imgGoldenOperaBg, cameraX, 0, LOGICAL_W, LOGICAL_H);
+            ctx.restore();
+          }
+
+          // Render Golden Worm Choir standing side-by-side across the ground (no conductor, ground-only)
+          if (!isKhDialog && fadeOutAlpha > 0.02) {
+            const choirOffsets = [135, 215, 295, 375, 455, 535, 615];
+            const choirSheetPool = [4, 1, 2, 3];
+            const choirSlots = choirOffsets.flatMap((off, idx) => [
+              {
+                x: kingHymnWorm.x - off,
+                y: kingHymnWorm.baseY,
+                sheetIdx: choirSheetPool[idx % choirSheetPool.length]!,
+                size: 102,
+                faceDir: 1 as const,
+              },
+              {
+                x: kingHymnWorm.x + off,
+                y: kingHymnWorm.baseY,
+                sheetIdx: choirSheetPool[(idx + 2) % choirSheetPool.length]!,
+                size: 102,
+                faceDir: -1 as const,
+              },
+            ]);
+            for (let ci = 0; ci < choirSlots.length; ci += 1) {
+              const slot = choirSlots[ci]!;
+              const cSheet = imgGoldenChoirs[slot.sheetIdx];
+              if (!cSheet || !cSheet.complete || cSheet.naturalWidth < 360 * 9) continue;
+              const cFrame = Math.floor(((t * 1.15 + ci * 0.13) % 1) * 9);
+              const cfw = cSheet.naturalWidth / 9;
+              const cfh = cSheet.naturalHeight;
+              ctx.save();
+              ctx.globalAlpha = fadeOutAlpha * 0.82;
+              ctx.translate(slot.x, slot.y);
+              ctx.scale(slot.faceDir, 1);
+              ctx.shadowColor = "rgba(251, 191, 36, 0.45)";
+              ctx.shadowBlur = 10;
+              ctx.drawImage(
+                cSheet,
+                cFrame * cfw,
+                0,
+                cfw,
+                cfh,
+                -slot.size * 0.5,
+                -slot.size + 6,
+                slot.size,
+                slot.size,
+              );
+              ctx.restore();
+            }
+          }
+        }
+      }
+
       // 5. Route-Differentiated Storybook Enemies & Night-Only Black Unreached Wraith
       for (const en of enemies) {
         if (!en.alive) continue;
@@ -7332,7 +8212,25 @@ export function SideScrollExpeditionModal({
                           ? imgGoldenNeedles
                           : en.bossAction === "whirlwind"
                             ? imgGoldenWhirlwind
-                            : imgGoldenIdle;
+                            : en.bossAction === "form_muscle"
+                              ? imgGoldenMuscle
+                              : en.bossAction === "form_disco"
+                                ? imgGoldenDisco
+                                : en.bossAction === "form_angel"
+                                  ? imgGoldenAngel
+                                  : en.bossAction === "form_magical"
+                                    ? imgGoldenMagical
+                                    : en.bossAction === "form_samurai"
+                                      ? imgGoldenSamurai
+                                      : en.bossAction === "form_chef"
+                                        ? imgGoldenChef
+                                        : en.bossAction === "form_knight"
+                                          ? imgGoldenKnight
+                                          : en.bossAction === "king_hymn"
+                                            ? imgGoldenKing
+                                            : en.bossAction === "defeat"
+                                              ? imgGoldenDefeat
+                                              : imgGoldenIdle;
 
           const frameCount = 12;
           const headProg =
@@ -7340,11 +8238,253 @@ export function SideScrollExpeditionModal({
               ? (t * 0.95) % 1
               : en.bossAction === "intro_roar"
                 ? (en.bossActionTimer * 0.9) % 1
-                : en.bossAction === "whirlwind"
+                : en.bossAction === "whirlwind" || en.bossAction === "form_disco"
                   ? (en.bossActionTimer * 1.9) % 1
-                  : Math.min(0.999, en.bossActionTimer / Math.max(0.1, en.bossActionDuration));
+                  : en.bossAction === "form_muscle" ||
+                      en.bossAction === "form_angel" ||
+                      en.bossAction === "form_magical" ||
+                      en.bossAction === "form_samurai" ||
+                      en.bossAction === "form_chef" ||
+                      en.bossAction === "form_knight"
+                    ? (en.bossActionTimer * 1.15) % 1
+                    : en.bossAction === "king_hymn"
+                      ? (en.bossActionTimer * 1.35) % 1
+                      : Math.min(0.999, en.bossActionTimer / Math.max(0.1, en.bossActionDuration));
           const headFrameIdx = Math.floor(headProg * frameCount);
-          const bossScale = en.bossAction === "intro_roar" ? 1.18 : 1;
+          const bossScale =
+            en.bossAction === "intro_roar" || en.bossAction === "king_hymn"
+              ? 1.26
+              : en.bossAction === "form_muscle"
+                ? 1.22
+                : 1;
+
+          // Custom Canvas Form Aura & Telegraph VFX per form
+          if (en.bossAction === "form_disco") {
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            const baseHue = (t * 150) % 360;
+            const pulseR = 135 + Math.sin(t * 7) * 18;
+            const rainbowGrad = ctx.createRadialGradient(
+              en.x,
+              en.y - 76,
+              14,
+              en.x,
+              en.y - 76,
+              pulseR,
+            );
+            rainbowGrad.addColorStop(0, `hsla(${baseHue}, 100%, 75%, 0.42)`);
+            rainbowGrad.addColorStop(0.25, `hsla(${(baseHue + 55) % 360}, 95%, 65%, 0.34)`);
+            rainbowGrad.addColorStop(0.5, `hsla(${(baseHue + 120) % 360}, 95%, 60%, 0.26)`);
+            rainbowGrad.addColorStop(0.75, `hsla(${(baseHue + 200) % 360}, 95%, 62%, 0.16)`);
+            rainbowGrad.addColorStop(1, `hsla(${(baseHue + 280) % 360}, 95%, 60%, 0)`);
+            ctx.fillStyle = rainbowGrad;
+            ctx.beginPath();
+            ctx.arc(en.x, en.y - 76, pulseR, 0, Math.PI * 2);
+            ctx.fill();
+
+            for (let ring = 0; ring < 3; ring += 1) {
+              const rHue = (baseHue + ring * 95) % 360;
+              const rRadius = 72 + ring * 26 + Math.sin(t * 6 + ring) * 6;
+              ctx.strokeStyle = `hsla(${rHue}, 95%, 70%, 0.42)`;
+              ctx.shadowColor = `hsl(${rHue}, 95%, 68%)`;
+              ctx.shadowBlur = 16;
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(en.x, en.y - 76, rRadius, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          } else if (en.bossAction === "form_angel") {
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            ctx.strokeStyle = "#d8b4fe";
+            ctx.shadowColor = "#c084fc";
+            ctx.shadowBlur = 18;
+            ctx.lineWidth = 4;
+            for (const s of [-1, 1] as const) {
+              ctx.beginPath();
+              ctx.moveTo(en.x + s * 18, en.y - 78);
+              ctx.quadraticCurveTo(en.x + s * 120, en.y - 170, en.x + s * 145, en.y - 75);
+              ctx.stroke();
+            }
+            ctx.strokeStyle = "#fde047";
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(en.x, en.y - 165, 34, 9, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          } else if (en.bossAction === "form_knight") {
+            const actProg = en.bossActionTimer / Math.max(0.1, en.bossActionDuration);
+            const phaseIdx = actProg < 0.42 ? 0 : actProg < 0.7 ? 1 : 2;
+            const baseDir = en.bossTailX2 === -1 ? -1 : 1;
+            const dashDir = actProg < 0.15 ? en.facing : phaseIdx % 2 === 0 ? baseDir : -baseDir;
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            ctx.translate(en.x, en.y - 66);
+            ctx.scale(dashDir, 1);
+
+            // Sleek golden lance-wind cone ahead of the knight
+            const coneGrad = ctx.createLinearGradient(-40, 0, 125, 0);
+            coneGrad.addColorStop(0, "rgba(253, 224, 71, 0)");
+            coneGrad.addColorStop(0.55, "rgba(253, 224, 71, 0.32)");
+            coneGrad.addColorStop(1, "rgba(255, 255, 255, 0.72)");
+            ctx.fillStyle = coneGrad;
+            ctx.beginPath();
+            ctx.moveTo(125, 0);
+            ctx.quadraticCurveTo(22, -46, -52, -32);
+            ctx.lineTo(-28, 0);
+            ctx.lineTo(-52, 32);
+            ctx.quadraticCurveTo(22, 46, 125, 0);
+            ctx.closePath();
+            ctx.fill();
+
+            // Dynamic speed-streamlines trailing behind
+            for (let s = 0; s < 5; s += 1) {
+              const sy = -42 + s * 21;
+              const len = 75 + ((Math.sin(t * 24 + s * 1.7) + 1) * 0.5) * 75;
+              ctx.strokeStyle = s % 2 === 0 ? "rgba(255, 255, 255, 0.75)" : "rgba(253, 224, 71, 0.6)";
+              ctx.lineWidth = s === 2 ? 3.2 : 1.8;
+              ctx.lineCap = "round";
+              ctx.beginPath();
+              ctx.moveTo(45 - Math.abs(sy) * 0.6, sy);
+              ctx.lineTo(45 - Math.abs(sy) * 0.6 - len, sy);
+              ctx.stroke();
+            }
+            ctx.restore();
+          } else if (en.bossAction === "form_muscle") {
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            for (let mr = 0; mr < 3; mr += 1) {
+              const rPhase = ((t * 1.9 + mr * 0.33) % 1);
+              const rad = 80 + rPhase * 360;
+              ctx.globalAlpha = (1 - rPhase) * 0.55;
+              ctx.strokeStyle = mr === 0 ? "#ffffff" : "#fbbf24";
+              ctx.shadowColor = "#f59e0b";
+              ctx.shadowBlur = 16;
+              ctx.lineWidth = 4 * (1 - rPhase) + 1.5;
+              ctx.beginPath();
+              ctx.arc(en.x, en.y - 68, rad, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          } else if (en.bossAction === "king_hymn") {
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            // Sacred cathedral light pillars
+            for (const offset of [-210, 0, 210]) {
+              const w = offset === 0 ? 140 : 75;
+              const pillarGrad = ctx.createLinearGradient(
+                en.x + offset - w,
+                0,
+                en.x + offset + w,
+                0,
+              );
+              pillarGrad.addColorStop(0, "rgba(253, 224, 71, 0)");
+              pillarGrad.addColorStop(0.5, offset === 0 ? "rgba(255, 255, 255, 0.48)" : "rgba(254, 240, 138, 0.28)");
+              pillarGrad.addColorStop(1, "rgba(253, 224, 71, 0)");
+              ctx.fillStyle = pillarGrad;
+              ctx.fillRect(en.x + offset - w, 0, w * 2, en.baseY + 12);
+            }
+            // Rotating sacred golden halo & 8-point star behind King Worm
+            ctx.translate(en.x, en.y - 84);
+            ctx.rotate(t * 0.45);
+            ctx.strokeStyle = "rgba(254, 240, 138, 0.72)";
+            ctx.shadowColor = "#fde047";
+            ctx.shadowBlur = 24;
+            ctx.lineWidth = 3.2;
+            ctx.beginPath();
+            ctx.arc(0, 0, 128, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(0, 0, 102, 0, Math.PI * 2);
+            ctx.stroke();
+            for (let ray = 0; ray < 8; ray += 1) {
+              const a = (ray / 8) * Math.PI * 2;
+              ctx.beginPath();
+              ctx.moveTo(Math.cos(a) * 92, Math.sin(a) * 92);
+              ctx.lineTo(Math.cos(a) * 148, Math.sin(a) * 148);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // Samurai Worm Sakura Slash VFX during slash windows
+          if (en.bossAction === "form_samurai") {
+            const actProg = en.bossActionTimer / Math.max(0.1, en.bossActionDuration);
+            const inSlash1 = actProg >= 0.4 && actProg <= 0.64;
+            const inSlash2 = actProg >= 0.72 && actProg <= 0.96;
+            if (
+              (inSlash1 || inSlash2) &&
+              imgSakuraSlash.complete &&
+              imgSakuraSlash.naturalWidth >= 400 * 8
+            ) {
+              const sProg = inSlash1
+                ? (actProg - 0.4) / 0.24
+                : (actProg - 0.72) / 0.24;
+              const sFrame = Math.min(7, Math.floor(sProg * 8));
+              const sfw = imgSakuraSlash.naturalWidth / 8;
+              const sfh = imgSakuraSlash.naturalHeight;
+              ctx.save();
+              ctx.translate(en.x + en.facing * 56, en.y - 68);
+              ctx.scale(en.facing, 1);
+              ctx.shadowColor = "#f472b6";
+              ctx.shadowBlur = 18;
+              ctx.drawImage(
+                imgSakuraSlash,
+                sFrame * sfw,
+                0,
+                sfw,
+                sfh,
+                -115,
+                -115,
+                230,
+                230,
+              );
+              ctx.restore();
+            }
+          }
+
+          // Telegraph & detonation on ground + all 3 arena platforms during "form_magical"!
+          if (en.bossAction === "form_magical") {
+            const actProg = en.bossActionTimer / Math.max(0.1, en.bossActionDuration);
+            const targetX = en.bossMagicTargetX ?? en.x;
+            const magicSpots = [
+              { x: targetX, y: en.baseY, rx: 112, label: "✨ 星願法陣聚能中！" },
+              ...cfg.platforms.map((plat) => ({
+                x: plat.x + plat.w * 0.5,
+                y: plat.y,
+                rx: Math.max(85, plat.w * 0.48),
+                label: "✨ 平台法陣！",
+              })),
+            ];
+            ctx.save();
+            for (const spot of magicSpots) {
+              if (actProg < 0.66) {
+                const pulse = 0.55 + Math.sin(t * 24) * 0.35;
+                ctx.fillStyle = `rgba(244, 114, 182, ${0.28 * pulse})`;
+                ctx.strokeStyle = "#fde047";
+                ctx.lineWidth = 2.8;
+                ctx.beginPath();
+                ctx.ellipse(spot.x, spot.y + 2, spot.rx, 22, 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.font = 'bold 12px "Noto Serif TC", serif';
+                ctx.textAlign = "center";
+                ctx.fillStyle = "#fef08a";
+                ctx.fillText(spot.label, spot.x, spot.y - 28);
+              } else {
+                const pillarAlpha = Math.max(0, 1 - (actProg - 0.66) / 0.34);
+                const halfW = spot.rx * 0.68;
+                const mg = ctx.createLinearGradient(spot.x - halfW, 0, spot.x + halfW, 0);
+                mg.addColorStop(0, "rgba(244, 114, 182, 0)");
+                mg.addColorStop(0.5, `rgba(253, 224, 71, ${0.58 * pillarAlpha})`);
+                mg.addColorStop(1, "rgba(244, 114, 182, 0)");
+                ctx.fillStyle = mg;
+                ctx.fillRect(spot.x - halfW, 0, halfW * 2, spot.y + 10);
+              }
+            }
+            ctx.restore();
+          }
 
           // Telegraph on ground during "dive" burrow before vertical eruption!
           if (en.bossAction === "dive" && headProg < 0.44) {
@@ -7391,7 +8531,8 @@ export function SideScrollExpeditionModal({
             ctx.fill();
 
             ctx.translate(en.x, en.y);
-            ctx.scale(-en.facing * bossScale, bossScale);
+            const spriteFlip = en.bossAction === "form_samurai" ? en.facing : -en.facing;
+            ctx.scale(spriteFlip * bossScale, bossScale);
             if (en.hitFlash > 0) ctx.filter = "brightness(2.2)";
             ctx.shadowColor = "#fbbf24";
             ctx.shadowBlur = 22;
@@ -7994,6 +9135,109 @@ export function SideScrollExpeditionModal({
           ctx.quadraticCurveTo(4, -36, 24, 14);
           ctx.closePath();
           ctx.fill();
+        } else if (eb.kind === "discoOrb") {
+          const hue = ((t * 240 + eb.x * 0.5) % 360 + 360) % 360;
+          ctx.fillStyle = `hsl(${hue}, 95%, 65%)`;
+          ctx.shadowColor = `hsl(${hue}, 95%, 70%)`;
+          ctx.shadowBlur = 16;
+          ctx.beginPath();
+          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(0, 0, 5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (eb.kind === "angelFeather") {
+          ctx.rotate(Math.atan2(eb.vy, eb.vx));
+          ctx.fillStyle = "#e9d5ff";
+          ctx.strokeStyle = "#a855f7";
+          ctx.shadowColor = "#c084fc";
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(22, 0);
+          ctx.quadraticCurveTo(0, -9, -20, 0);
+          ctx.quadraticCurveTo(0, 9, 22, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (eb.kind === "magicStar") {
+          ctx.rotate(t * 7);
+          ctx.fillStyle = "#f472b6";
+          ctx.strokeStyle = "#fef08a";
+          ctx.shadowColor = "#f472b6";
+          ctx.shadowBlur = 14;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          for (let p = 0; p < 10; p += 1) {
+            const rad = p % 2 === 0 ? 15 : 6;
+            const a = (p * Math.PI) / 5;
+            if (p === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+            else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (eb.kind === "samuraiWave") {
+          const dir = eb.vx >= 0 ? 1 : -1;
+          ctx.scale(dir, 1);
+          if (
+            imgSakuraWave.complete &&
+            imgSakuraWave.naturalWidth >= 400 * 8
+          ) {
+            const wFrame = Math.floor(((t * 2.2) % 1) * 8);
+            const wfw = imgSakuraWave.naturalWidth / 8;
+            const wfh = imgSakuraWave.naturalHeight;
+            ctx.shadowColor = "#f472b6";
+            ctx.shadowBlur = 18;
+            ctx.drawImage(
+              imgSakuraWave,
+              wFrame * wfw,
+              0,
+              wfw,
+              wfh,
+              -72,
+              -72,
+              144,
+              144,
+            );
+          } else {
+            ctx.fillStyle = "#fef08a";
+            ctx.strokeStyle = "#ffffff";
+            ctx.shadowColor = "#fde047";
+            ctx.shadowBlur = 20;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(-14, -42);
+            ctx.quadraticCurveTo(32, 0, -14, 42);
+            ctx.quadraticCurveTo(8, 0, -14, -42);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        } else if (eb.kind === "chefFlame") {
+          const foodImg = imgChefFoods[(eb.variant ?? 0) % imgChefFoods.length];
+          if (foodImg && foodImg.complete && foodImg.naturalWidth > 0) {
+            ctx.rotate(t * 6.5 + (eb.variant ?? 0) * 1.3);
+            ctx.shadowColor = "#fb923c";
+            ctx.shadowBlur = 14;
+            const aspect = foodImg.naturalWidth / Math.max(1, foodImg.naturalHeight);
+            const drawH = 54;
+            const drawW = drawH * aspect;
+            ctx.drawImage(foodImg, -drawW / 2, -drawH / 2, drawW, drawH);
+          } else {
+            const fg = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+            fg.addColorStop(0, "#ffffff");
+            fg.addColorStop(0.32, "#fde047");
+            fg.addColorStop(0.68, "#f97316");
+            fg.addColorStop(1, "rgba(220, 38, 38, 0)");
+            ctx.fillStyle = fg;
+            ctx.shadowColor = "#fb923c";
+            ctx.shadowBlur = 18;
+            ctx.beginPath();
+            ctx.arc(0, 0, 24, 0, Math.PI * 2);
+            ctx.fill();
+          }
         } else {
           const fg = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
           fg.addColorStop(0, "#ffffff");
@@ -8038,6 +9282,174 @@ export function SideScrollExpeditionModal({
           ctx.lineTo(hr.x - 4, hr.y - 4);
           ctx.closePath();
           ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      for (const kr of kingHymnRings) {
+        if (kr.delay > 0) continue;
+        const alpha = Math.max(0.15, 1 - kr.r / kr.maxR);
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.strokeStyle = "#fde047";
+        ctx.shadowColor = "#facc15";
+        ctx.shadowBlur = 24;
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(kr.x, kr.y, kr.r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(kr.x, kr.y, Math.max(4, kr.r - 4), 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.font = 'bold 20px "Noto Serif TC", serif';
+        ctx.fillStyle = "#fef08a";
+        ctx.textAlign = "center";
+        for (let m = 0; m < 8; m += 1) {
+          const ang = (m / 8) * Math.PI * 2 + kr.r * 0.004;
+          const mx = kr.x + Math.cos(ang) * kr.r;
+          const my = kr.y + Math.sin(ang) * kr.r;
+          ctx.fillText(m % 2 === 0 ? "♪" : "♫", mx, my);
+        }
+        ctx.restore();
+      }
+
+      for (const lb of wormLightningBolts) {
+        const lx = lb.x;
+        if (lb.warn > 0) {
+          ctx.save();
+          ctx.fillStyle = "rgba(168, 85, 247, 0.24)";
+          ctx.fillRect(lx - 44, 0, 88, cfg.groundY);
+          ctx.setLineDash([8, 6]);
+          ctx.strokeStyle = "#d8b4fe";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(lx - 44, 0, 88, cfg.groundY);
+          ctx.fillStyle = "rgba(216, 180, 254, 0.48)";
+          ctx.beginPath();
+          ctx.ellipse(lx, cfg.groundY - 4, 46, 10, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (lb.active > 0) {
+          ctx.save();
+          const p = Math.min(1, lb.active / 0.85);
+          if (
+            imgPurplePillar.complete &&
+            imgPurplePillar.naturalWidth >= 352 * 12
+          ) {
+            const pFrame = Math.min(11, Math.floor((1 - p) * 12));
+            const pfw = imgPurplePillar.naturalWidth / 12;
+            const pfh = imgPurplePillar.naturalHeight;
+            ctx.shadowColor = "#c084fc";
+            ctx.shadowBlur = 20;
+            ctx.drawImage(
+              imgPurplePillar,
+              pFrame * pfw,
+              0,
+              pfw,
+              pfh,
+              lx - 170,
+              cfg.groundY - 510,
+              340,
+              520,
+            );
+          } else {
+            ctx.globalCompositeOperation = "lighter";
+            const riseP = Math.min(1, (1 - p) * 3.5 + 0.25);
+            const pillarTop = cfg.groundY * (1 - riseP);
+            const grad = ctx.createLinearGradient(lx - 54, 0, lx + 54, 0);
+            grad.addColorStop(0, "rgba(168, 85, 247, 0)");
+            grad.addColorStop(0.28, "rgba(192, 132, 252, 0.78)");
+            grad.addColorStop(0.5, "rgba(255, 255, 255, 0.98)");
+            grad.addColorStop(0.72, "rgba(192, 132, 252, 0.78)");
+            grad.addColorStop(1, "rgba(168, 85, 247, 0)");
+            ctx.fillStyle = grad;
+            ctx.fillRect(lx - 54, pillarTop, 108, cfg.groundY - pillarTop);
+          }
+          ctx.restore();
+        }
+      }
+
+      for (const th of wormTailHazards) {
+        const tailProg = Math.min(0.999, th.timer / Math.max(0.1, th.duration));
+        ctx.save();
+        const pulse = 0.55 + Math.sin(t * 24) * 0.35;
+        ctx.fillStyle = `rgba(251, 191, 36, ${tailProg < 0.48 ? 0.35 * pulse : 0.18})`;
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(th.x, th.baseY + 2, 88, 16, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (tailProg < 0.46) {
+          ctx.font = 'bold 12px "Noto Serif TC", serif';
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#fef08a";
+          ctx.fillText("⚠ 巨尾穿刺！", th.x, th.baseY - 26);
+        } else if (
+          imgGoldenTailwhip.complete &&
+          imgGoldenTailwhip.naturalWidth >= 352 * 12
+        ) {
+          const tailAnim = Math.min(0.999, (tailProg - 0.44) / 0.56);
+          const tailFrame = Math.floor(tailAnim * 12);
+          const fw = imgGoldenTailwhip.naturalWidth / 12;
+          const fh = imgGoldenTailwhip.naturalHeight;
+          ctx.translate(th.x, th.baseY);
+          ctx.scale(-th.facing, 1);
+          ctx.shadowColor = "#fbbf24";
+          ctx.shadowBlur = 20;
+          ctx.drawImage(
+            imgGoldenTailwhip,
+            tailFrame * fw,
+            0,
+            fw,
+            fh,
+            -90,
+            -168,
+            180,
+            180,
+          );
+        }
+        ctx.restore();
+      }
+
+      for (const tr of wormTornadoHazards) {
+        const fade = Math.min(1, tr.life * 2.5);
+        ctx.save();
+        ctx.globalAlpha = fade;
+        const ga = ctx.createRadialGradient(tr.x, tr.y - 60, 8, tr.x, tr.y - 60, 84);
+        ga.addColorStop(0, "rgba(253, 224, 71, 0.38)");
+        ga.addColorStop(1, "rgba(245, 158, 11, 0)");
+        ctx.fillStyle = ga;
+        ctx.beginPath();
+        ctx.arc(tr.x, tr.y - 60, 84, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (
+          imgGoldenWhirlwind.complete &&
+          imgGoldenWhirlwind.naturalWidth >= 352 * 12
+        ) {
+          const frameIdx = Math.floor(((t * 2.0) % 1) * 12);
+          const fw = imgGoldenWhirlwind.naturalWidth / 12;
+          const fh = imgGoldenWhirlwind.naturalHeight;
+          ctx.translate(tr.x, tr.y);
+          ctx.scale(tr.vx >= 0 ? -1 : 1, 1);
+          ctx.shadowColor = "#fbbf24";
+          ctx.shadowBlur = 18;
+          ctx.drawImage(
+            imgGoldenWhirlwind,
+            frameIdx * fw,
+            0,
+            fw,
+            fh,
+            -84,
+            -156,
+            168,
+            168,
+          );
         }
         ctx.restore();
       }
@@ -8121,6 +9533,8 @@ export function SideScrollExpeditionModal({
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      virtualActionRef.current.left = false;
+      virtualActionRef.current.right = false;
       gifDecodeCancelled = true;
       for (const ga of gifAssetsToCleanup) {
         for (const bmp of ga.frames) {
@@ -8479,6 +9893,92 @@ export function SideScrollExpeditionModal({
               onDone={() => setBossTitleReveal(null)}
             />
           )}
+
+          {/* King Earthworm Hymn Pre-Cast Cutscene */}
+          {kingHymnDialogStep !== null && (() => {
+            const slide = KING_HYMN_SLIDES[kingHymnDialogStep];
+            if (!slide) return null;
+            const isLast = kingHymnDialogStep + 1 >= KING_HYMN_SLIDES.length;
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="animate-fade-in-story absolute inset-0 z-40 flex flex-col justify-end overflow-hidden bg-gradient-to-t from-black/88 via-black/36 to-transparent"
+              >
+                <div className="pointer-events-none relative flex min-h-0 flex-1 items-end px-4 sm:flex-none sm:px-10">
+                  <div className="relative flex h-full items-end justify-center sm:h-auto">
+                    <div
+                      aria-hidden="true"
+                      className="absolute bottom-2 size-[34cqw] max-h-80 max-w-80 rounded-full bg-[radial-gradient(circle,rgba(253,224,71,0.52)_0%,rgba(255,255,255,0.22)_55%,transparent_75%)] blur-2xl sm:bottom-4 sm:size-[26cqw]"
+                    />
+                    <div
+                      aria-label={slide.speaker}
+                      style={{ backgroundImage: `url(${SCENE_ASSETS.goldenWormKingSheet})` }}
+                      className="animate-fade-in-story relative z-10 aspect-square h-[75%] bg-[length:1200%_100%] bg-left bg-no-repeat drop-shadow-[0_14px_38px_rgba(253,224,71,0.5)] sm:h-[26cqw] sm:max-h-[22rem]"
+                    />
+                  </div>
+                </div>
+                <CutsceneDialogueBox
+                  accent={slide.accent}
+                  compact
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative z-20"
+                >
+                  <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-end sm:gap-4">
+                    <div
+                      key={kingHymnDialogStep}
+                      className="animate-fade-in-story min-w-0 flex-1"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`${CUTSCENE_BADGE_CLASS} border-amber-200/70 bg-amber-500/20 px-2.5 py-0.5 text-[11px] text-amber-100 sm:px-3 sm:text-xs`}
+                        >
+                          {slide.speaker}
+                        </span>
+                        <span className={`${CUTSCENE_STEP_CLASS} ml-auto`}>
+                          {kingHymnDialogStep + 1} / {KING_HYMN_SLIDES.length}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 font-serif-story text-sm font-semibold leading-snug text-parchment sm:text-[clamp(0.95rem,1.6cqw,1.3rem)] sm:leading-relaxed">
+                        {slide.line}
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-amber-200/85 sm:text-[clamp(0.8rem,1.25cqw,1.05rem)]">
+                        {slide.subline}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          audioEngine.playWoodTap();
+                          if (!isLast) {
+                            setKingHymnDialogStep((prev) =>
+                              prev !== null ? prev + 1 : null,
+                            );
+                          } else {
+                            setKingHymnDialogStep(null);
+                            setBossTitleReveal({
+                              id: Date.now() + Math.random(),
+                              variant: "boss",
+                              eyebrow: "【終焉聖歌・王者降臨】",
+                              title: "黃金王之謳歌",
+                              subtitle: "HYMN OF THE GOLDEN KING",
+                            });
+                            setBannerText(
+                              "👑 黃金王之謳歌！國王蚯蚓於鎏金殿堂高唱無法迴避的終焉聖歌！",
+                            );
+                            audioEngine.playDoorPush();
+                          }
+                        }}
+                        className="cursor-pointer rounded-xl border border-amber-200/75 bg-amber-400/25 px-4 py-2 text-xs font-bold text-amber-50 transition hover:bg-amber-400/40 sm:text-sm"
+                      >
+                        {isLast ? "迎戰王者聖歌！" : "下一句 (E) ›"}
+                      </button>
+                    </div>
+                  </div>
+                </CutsceneDialogueBox>
+              </div>
+            );
+          })()}
 
           {/* White King Flash Pre-Cast Cutscene */}
           {whiteKingFlashDialogStep !== null && (() => {

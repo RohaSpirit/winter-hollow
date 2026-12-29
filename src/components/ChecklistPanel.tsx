@@ -49,6 +49,7 @@ interface ChecklistPanelProps {
   onTriggerTrueEnding: () => void;
   onTestMaroBattle?: () => void;
   onTestKaiBattle?: () => void;
+  onTestGoldenWormBattle?: () => void;
   onChangeVolume: (next: number) => void;
 }
 
@@ -87,6 +88,7 @@ export function ChecklistPanel({
   onTriggerTrueEnding,
   onTestMaroBattle,
   onTestKaiBattle,
+  onTestGoldenWormBattle,
   onChangeVolume,
 }: ChecklistPanelProps) {
   const foundCount = foundItemIds.size;
@@ -586,6 +588,15 @@ export function ChecklistPanel({
                   className="cursor-pointer rounded-lg border border-sky-600/50 bg-sky-900/15 px-3 py-2 text-xs font-bold text-sky-900 transition hover:bg-sky-900/25 xl:text-sm"
                 >
                   試玩「負罪之劍・凱」（殘鐘祈願所決鬥）
+                </button>
+              )}
+              {onTestGoldenWormBattle && (
+                <button
+                  type="button"
+                  onClick={onTestGoldenWormBattle}
+                  className="cursor-pointer rounded-lg border border-amber-500/60 bg-amber-400/20 px-3 py-2 text-xs font-bold text-amber-950 transition hover:bg-amber-400/35 xl:text-sm"
+                >
+                  試玩「黃金蚯蚓王」（巢穴 Boss 戰）
                 </button>
               )}
             </div>

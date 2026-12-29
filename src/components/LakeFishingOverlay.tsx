@@ -365,17 +365,7 @@ export function LakeFishingOverlay({
 
   const isLineInWater =
     castPos !== null && (phase === "waiting" || phase === "reeling");
-  const anchoredRodPos = castPos
-    ? {
-        x: Math.min(88, Math.max(18, castPos.x + 11)),
-        y: Math.min(88, Math.max(50, castPos.y + 17)),
-      }
-    : null;
-  const activeRodPos = isLineInWater ? anchoredRodPos : cursorPct;
   const overWater = cursorPct ? isWaterArea(cursorPct.x, cursorPct.y) : false;
-  // Show rod cursor over water when idle/caught, or anchored at cast spot while line is in water
-  const showRodCursor =
-    isLineInWater || (cursorPct !== null && overWater);
 
   const isSpecial =
     targetItem?.rarity === "special-fish" || targetItem?.rarity === "special-key";
@@ -390,9 +380,7 @@ export function LakeFishingOverlay({
       onMouseMove={handlePointerMove}
       onMouseLeave={() => setCursorPct(null)}
       onClick={handleStageClick}
-      className={`absolute inset-0 z-20 select-none overflow-hidden ${
-        !isLineInWater && showRodCursor ? "cursor-none" : "cursor-pointer"
-      }`}
+      className="absolute inset-0 z-20 cursor-crosshair select-none overflow-hidden"
     >
       {/* Top-right compact fishing HUD with selectable bait inventory */}
       <div
@@ -563,23 +551,25 @@ export function LakeFishingOverlay({
           </div>
         )}
 
-      {/* Fishing Line connecting Rod Tip (cursor) to Bobber */}
-      {showRodCursor && cursorPct && castPos && (
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-0 z-20 size-full"
+      {/* Water Cast Aiming Reticle when ready to cast */}
+      {cursorPct && !isLineInWater && !showNoBaitModal && (
+        <div
+          style={{ left: `${cursorPct.x}%`, top: `${cursorPct.y}%` }}
+          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2"
         >
-          <line
-            x1={cursorPct.x + 1.2}
-            y1={Math.max(0, cursorPct.y - 6)}
-            x2={castPos.x}
-            y2={castPos.y}
-            stroke="rgba(224, 242, 254, 0.72)"
-            strokeWidth="0.22"
+          <div
+            className={`size-8 rounded-full border-2 transition-colors ${
+              overWater
+                ? "border-[#7dd3fc] bg-[#38bdf8]/15 shadow-[0_0_12px_rgba(125,211,252,0.75)]"
+                : "border-rose-400/50 bg-rose-500/10"
+            }`}
           />
-        </svg>
+          <div
+            className={`absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${
+              overWater ? "bg-[#fde047]" : "bg-rose-300/70"
+            }`}
+          />
+        </div>
       )}
 
       {/* Bobber & Water Ripples on the Lake */}
@@ -662,19 +652,20 @@ export function LakeFishingOverlay({
         </div>
       )}
 
-      {/* Dynamic Fishing Line connecting Rod Tip to Bobber */}
-      {isLineInWater && castPos && anchoredRodPos && (
+      {/* Dynamic Fishing Line connecting Anchored Rod Tip to Bobber */}
+      {isLineInWater && castPos && (
         <svg
+          aria-hidden="true"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           className="pointer-events-none absolute inset-0 z-[25] size-full"
         >
           <path
             d={(() => {
-              const tipX = anchoredRodPos.x - 1.8;
-              const tipY = anchoredRodPos.y - 14.5;
+              const tipX = phase === "reeling" ? 88.5 : 91.2;
+              const tipY = phase === "reeling" ? 60.2 : 61.8;
               const midX = (tipX + castPos.x) / 2;
-              const sag = phase === "waiting" ? 5.5 : -1.2;
+              const sag = phase === "waiting" ? 6.0 : -1.4;
               const midY = (tipY + castPos.y) / 2 + sag;
               return `M ${tipX} ${tipY} Q ${midX} ${midY} ${castPos.x} ${castPos.y}`;
             })()}
@@ -684,7 +675,7 @@ export function LakeFishingOverlay({
                 ? castBait === "golden" || isSpecial
                   ? "rgba(253, 224, 71, 0.92)"
                   : "rgba(255, 255, 255, 0.9)"
-                : "rgba(224, 242, 254, 0.7)"
+                : "rgba(224, 242, 254, 0.75)"
             }
             strokeWidth={phase === "reeling" ? "0.28" : "0.18"}
             strokeLinecap="round"
@@ -692,42 +683,45 @@ export function LakeFishingOverlay({
         </svg>
       )}
 
-      {/* Enlarged Fishing Rod (Anchored during cast/reeling, follows cursor when ready) */}
-      {showRodCursor && activeRodPos && (
-        <div
-          style={{ left: `${activeRodPos.x}%`, top: `${activeRodPos.y}%` }}
-          className={`pointer-events-none absolute z-40 -translate-x-[30%] -translate-y-[82%] transition-all duration-150 ${
-            phase === "reeling"
-              ? hitsDone > 0
-                ? "-rotate-12 -translate-y-[86%] scale-105"
-                : "-rotate-6 scale-105"
-              : phase === "waiting"
-                ? "-rotate-2"
-                : "rotate-0"
-          }`}
-        >
-          <img
-            src={
-              SCENE_ASSETS.fishingRodFrames[
-                phase === "waiting"
-                  ? 1
-                  : phase === "reeling"
-                    ? hitsDone >= 2
-                      ? 3
-                      : 2
-                    : phase === "caught"
-                      ? 3
-                      : phase === "escaped"
-                        ? 4
-                        : 0
-              ]
-            }
-            alt="釣竿游標"
-            draggable={false}
-            className="block h-44 w-auto object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.6)] sm:h-60"
-          />
-        </div>
-      )}
+      {/* Anchored First-Person Fishing Rod at Bottom-Right Dock Edge */}
+      <div
+        style={{
+          right: "3%",
+          bottom: "-3%",
+          height: "44%",
+          aspectRatio: "3 / 4",
+        }}
+        className={`pointer-events-none absolute z-30 origin-bottom-right overflow-hidden transition-transform duration-150 ${
+          phase === "reeling"
+            ? hitsDone > 0
+              ? "-rotate-12 scale-105"
+              : "-rotate-6 scale-105"
+            : phase === "waiting"
+              ? "-rotate-2"
+              : "rotate-0"
+        }`}
+      >
+        <img
+          src={
+            SCENE_ASSETS.fishingRodFrames[
+              phase === "waiting"
+                ? 1
+                : phase === "reeling"
+                  ? hitsDone >= 2
+                    ? 3
+                    : 2
+                  : phase === "caught"
+                    ? 3
+                    : phase === "escaped"
+                      ? 4
+                      : 0
+            ]
+          }
+          alt="冬湖釣竿"
+          draggable={false}
+          className="block size-full scale-[1.06] object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.6)]"
+        />
+      </div>
     </div>
   );
 }
