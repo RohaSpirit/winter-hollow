@@ -46,6 +46,7 @@ import {
   WindSnowIcon,
 } from "@/components/Icons";
 import { SideScrollExpeditionModal } from "@/components/SideScrollExpeditionModal";
+import { TrainingGroundModal } from "@/components/TrainingGroundModal";
 import { SceneStage, type LayerPulseTarget } from "@/components/SceneStage";
 import {
   EXPEDITION_ROUTES,
@@ -263,6 +264,7 @@ export function App() {
   const [showSewnBookModal, setShowSewnBookModal] = useState(false);
   const [showBossBattle, setShowBossBattle] = useState(false);
   const [showMash2DFinalBattle, setShowMash2DFinalBattle] = useState(false);
+  const [showTrainingGround, setShowTrainingGround] = useState(false);
   const [visitedVillage, setVisitedVillage] = useState(false);
   const [townQuestState, setTownQuestState] = useState<TownQuestState>(
     INITIAL_TOWN_QUEST_STATE,
@@ -1318,7 +1320,11 @@ export function App() {
 
       if (scene === "cave" && hotspot.id === "cave-altar") {
         markHotspotInspected(hotspot.id);
-        setShowBossBattle(true);
+        if (caveShattered) {
+          setShowMash2DFinalBattle(true);
+        } else {
+          setShowBossBattle(true);
+        }
         return;
       }
 
@@ -2510,6 +2516,11 @@ export function App() {
                 setShowBossBattle(true);
               }}
               onTestMaroBattle={() => setShowMaroBattle(true)}
+              onTestMash2DBattle={() => {
+                handleNavigateScene("cave", true, true);
+                setCaveShattered(true);
+                setShowMash2DFinalBattle(true);
+              }}
               onTestKaiBattle={() => {
                 const villageRoute = EXPEDITION_ROUTES.find(
                   (r) => r.id === "forest-crossroads",
@@ -2551,6 +2562,7 @@ export function App() {
                   forceGoldenBossOverride: true,
                 });
               }}
+              onTestTrainingGround={() => setShowTrainingGround(true)}
               onChangeVolume={handleChangeVolume}
             />
           </div>
@@ -2631,6 +2643,12 @@ export function App() {
                 setMobileDrawerOpen(false);
                 setShowMaroBattle(true);
               }}
+              onTestMash2DBattle={() => {
+                setMobileDrawerOpen(false);
+                handleNavigateScene("cave", true, true);
+                setCaveShattered(true);
+                setShowMash2DFinalBattle(true);
+              }}
               onTestKaiBattle={() => {
                 setMobileDrawerOpen(false);
                 const villageRoute = EXPEDITION_ROUTES.find(
@@ -2673,6 +2691,7 @@ export function App() {
                   forceGoldenBossOverride: true,
                 });
               }}
+              onTestTrainingGround={() => setShowTrainingGround(true)}
               onChangeVolume={handleChangeVolume}
             />
           </div>
@@ -2974,6 +2993,13 @@ export function App() {
         />
       )}
 
+      {showTrainingGround && (
+        <TrainingGroundModal
+          playerGender={playerGender}
+          onClose={() => setShowTrainingGround(false)}
+        />
+      )}
+
       {/* 2D Berserk Remnant Final Battle ("終焉殘軀・馬許") */}
       {showMash2DFinalBattle && (
         <MashRemnant2DBattleModal
@@ -2989,6 +3015,9 @@ export function App() {
           onDefeat={(reasonText) => {
             setShowMash2DFinalBattle(false);
             setCorpsesEndingReason(reasonText);
+          }}
+          onEscape={() => {
+            setShowMash2DFinalBattle(false);
           }}
         />
       )}

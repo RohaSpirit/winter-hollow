@@ -21,7 +21,7 @@ import {
 } from "@/data/sceneData";
 import type { ClueId, GameMode, HiddenItem, SceneId } from "@/types";
 
-export type ScrollTab = "items" | "eggs" | "truth";
+export type ScrollTab = "items" | "eggs" | "truth" | "test";
 
 interface ChecklistPanelProps {
   activeTab: ScrollTab;
@@ -48,8 +48,10 @@ interface ChecklistPanelProps {
   onOpenBossBattle: () => void;
   onTriggerTrueEnding: () => void;
   onTestMaroBattle?: () => void;
+  onTestMash2DBattle?: () => void;
   onTestKaiBattle?: () => void;
   onTestGoldenWormBattle?: () => void;
+  onTestTrainingGround?: () => void;
   onChangeVolume: (next: number) => void;
 }
 
@@ -87,8 +89,10 @@ export function ChecklistPanel({
   onOpenBossBattle,
   onTriggerTrueEnding,
   onTestMaroBattle,
+  onTestMash2DBattle,
   onTestKaiBattle,
   onTestGoldenWormBattle,
+  onTestTrainingGround,
   onChangeVolume,
 }: ChecklistPanelProps) {
   const foundCount = foundItemIds.size;
@@ -261,8 +265,8 @@ export function ChecklistPanel({
           )}
         </div>
 
-        {/* Three-page storybook index tab switcher */}
-        <div className="grid shrink-0 grid-cols-3 border-b border-bark/20">
+        {/* Four-page storybook index tab switcher */}
+        <div className="grid shrink-0 grid-cols-4 border-b border-bark/20">
           <button
             type="button"
             onClick={() => onChangeTab("items")}
@@ -295,6 +299,17 @@ export function ChecklistPanel({
             }`}
           >
             異樣 ({unlockedClueIds.size}/{TRUTH_CLUES.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTab("test")}
+            className={`cursor-pointer border-b-2 px-1 py-2 text-xs font-bold tracking-wide transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-warm/60 xl:text-sm 2xl:text-[15px] ${
+              activeTab === "test"
+                ? "border-slate-700 bg-[#fbf5e4]/45 text-slate-900"
+                : "border-transparent text-bark-soft/80 hover:text-slate-900"
+            }`}
+          >
+            測試
           </button>
         </div>
 
@@ -517,7 +532,7 @@ export function ChecklistPanel({
               })}
             </ul>
           </div>
-        ) : (
+        ) : activeTab === "truth" ? (
           /* Page 3: Core Dark Narrative Truth Clues */
           <div className="flex min-h-0 flex-1 flex-col gap-2">
             <p className="shrink-0 text-[13px] leading-snug text-bark-soft xl:text-sm">
@@ -562,16 +577,37 @@ export function ChecklistPanel({
               })}
             </ul>
 
+            {unlockedClueIds.size >= TRUTH_CLUES.length && (
+              <div className="flex shrink-0 flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={onTriggerTrueEnding}
+                  className="cursor-pointer rounded-lg border border-toadstool bg-toadstool px-3 py-2.5 text-xs font-bold text-parchment shadow transition hover:bg-toadstool/90 xl:text-sm"
+                >
+                  揭穿真相・進入法陣山洞
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <div className="flex shrink-0 flex-col gap-1.5">
               <button
                 type="button"
                 onClick={onTriggerTrueEnding}
                 className="cursor-pointer rounded-lg border border-toadstool bg-toadstool px-3 py-2.5 text-xs font-bold text-parchment shadow transition hover:bg-toadstool/90 xl:text-sm"
               >
-                {unlockedClueIds.size >= TRUTH_CLUES.length
-                  ? "揭穿真相・進入法陣山洞"
-                  : "前往法陣山洞・試玩 Boss 戰"}
+                前往法陣山洞・試玩 Boss 戰
               </button>
+              {onTestMash2DBattle && (
+                <button
+                  type="button"
+                  onClick={onTestMash2DBattle}
+                  className="cursor-pointer rounded-lg border border-red-700/55 bg-red-900/18 px-3 py-2 text-xs font-bold text-red-950 transition hover:bg-red-900/28 xl:text-sm"
+                >
+                  試玩「終焉殘軀・馬許」（2D 狂暴階段）
+                </button>
+              )}
               {onTestMaroBattle && (
                 <button
                   type="button"
@@ -597,6 +633,15 @@ export function ChecklistPanel({
                   className="cursor-pointer rounded-lg border border-amber-500/60 bg-amber-400/20 px-3 py-2 text-xs font-bold text-amber-950 transition hover:bg-amber-400/35 xl:text-sm"
                 >
                   試玩「黃金蚯蚓王」（巢穴 Boss 戰）
+                </button>
+              )}
+              {onTestTrainingGround && (
+                <button
+                  type="button"
+                  onClick={onTestTrainingGround}
+                  className="cursor-pointer rounded-lg border border-slate-500/60 bg-white/80 px-3 py-2 text-xs font-bold text-slate-900 transition hover:bg-white xl:text-sm"
+                >
+                  進入「訓練場」（純白線條動作測試場）
                 </button>
               )}
             </div>

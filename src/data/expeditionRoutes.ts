@@ -80,12 +80,20 @@ export interface PortalDef {
   target: PortalTarget;
 }
 
+export interface GroundSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
 export interface ExpeditionMapConfig {
   id: string;
   indexLabel: string;
   name: string;
   worldWidth: number;
   groundY: number;
+  groundSegments?: readonly GroundSegment[];
   backdropDay: string;
   backdropNight: string;
   skyTop: string;
@@ -117,6 +125,23 @@ export interface ExpeditionRouteConfig {
   maps: readonly ExpeditionMapConfig[];
 }
 
+export function getMapGroundY(
+  cfg: Pick<ExpeditionMapConfig, "groundY" | "groundSegments" | "worldWidth">,
+  x: number,
+): number {
+  if (!cfg.groundSegments || cfg.groundSegments.length === 0) {
+    return cfg.groundY;
+  }
+  const clamped = Math.max(0, Math.min(cfg.worldWidth, x));
+  for (const seg of cfg.groundSegments) {
+    if (clamped >= seg.x1 && clamped <= seg.x2) {
+      const t = (clamped - seg.x1) / Math.max(1, seg.x2 - seg.x1);
+      return seg.y1 + (seg.y2 - seg.y1) * t;
+    }
+  }
+  return cfg.groundY;
+}
+
 export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
   // 1. 門外雪林 <-> 雪林三岔路
   {
@@ -135,6 +160,13 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
         name: "迷霧松林外徑",
         worldWidth: 1960,
         groundY: 530,
+        groundSegments: [
+          { x1: 0, y1: 530, x2: 360, y2: 530 },
+          { x1: 360, y1: 530, x2: 660, y2: 445 },
+          { x1: 660, y1: 445, x2: 1020, y2: 445 },
+          { x1: 1020, y1: 445, x2: 1320, y2: 530 },
+          { x1: 1320, y1: 530, x2: 1960, y2: 530 },
+        ],
         backdropDay: SCENE_ASSETS.expeditionForestBg,
         backdropNight: SCENE_ASSETS.expeditionForestBg,
         skyTop: "#132238",
@@ -704,6 +736,13 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
         name: "冰霧林岸",
         worldWidth: 1920,
         groundY: 530,
+        groundSegments: [
+          { x1: 0, y1: 530, x2: 340, y2: 530 },
+          { x1: 340, y1: 530, x2: 620, y2: 452 },
+          { x1: 620, y1: 452, x2: 920, y2: 452 },
+          { x1: 920, y1: 452, x2: 1200, y2: 530 },
+          { x1: 1200, y1: 530, x2: 1920, y2: 530 },
+        ],
         backdropDay: SCENE_ASSETS.expeditionLakeBg,
         backdropNight: SCENE_ASSETS.expeditionLakeBg,
         skyTop: "#14293d",
@@ -936,6 +975,13 @@ export const EXPEDITION_ROUTES: readonly ExpeditionRouteConfig[] = [
         name: "雪崖風口",
         worldWidth: 2020,
         groundY: 530,
+        groundSegments: [
+          { x1: 0, y1: 530, x2: 340, y2: 530 },
+          { x1: 340, y1: 530, x2: 640, y2: 425 },
+          { x1: 640, y1: 425, x2: 980, y2: 425 },
+          { x1: 980, y1: 425, x2: 1280, y2: 530 },
+          { x1: 1280, y1: 530, x2: 2020, y2: 530 },
+        ],
         backdropDay: SCENE_ASSETS.expeditionCanyonBg,
         backdropNight: SCENE_ASSETS.expeditionCanyonBg,
         skyTop: "#131e33",

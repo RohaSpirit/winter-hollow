@@ -1748,6 +1748,33 @@ export function BossBattleModal({
         }
         if (hitMinion) continue;
 
+        // Check hit on enemy projectiles (allow player attacks to cancel bullet hell)
+        let hitProjectile = false;
+        for (let eIdx = enemyProjectiles.length - 1; eIdx >= 0; eIdx -= 1) {
+          const ep = enemyProjectiles[eIdx];
+          if (!ep || ep.delay > 0) continue;
+          if (Math.hypot(b.x - ep.x, (b.z - ep.z) * 1.35) < ep.radius + 0.08) {
+            bolts.splice(i, 1);
+            enemyProjectiles.splice(eIdx, 1);
+            hitProjectile = true;
+            const pp = project25D(ep.x, ep.z);
+            spawnShockwave(pp.sx, pp.sy - 20 * pp.scale, 42, ep.color, 0.2);
+            for (let s = 0; s < 5; s += 1) {
+              sparks.push({
+                sx: pp.sx,
+                sy: pp.sy - 20 * pp.scale,
+                vx: (Math.random() - 0.5) * 150,
+                vy: (Math.random() - 0.5) * 150,
+                life: 0.24,
+                color: ep.color,
+              });
+            }
+            audioEngine.playWoodTap();
+            break;
+          }
+        }
+        if (hitProjectile) continue;
+
         // Hit Boss at z >= 0.96, |x| <= 0.38
         if (b.z >= 0.95 && Math.abs(b.x) <= 0.42) {
           bolts.splice(i, 1);
@@ -3315,7 +3342,7 @@ export function BossBattleModal({
                       </span>
                     </div>
                     <p className="mt-2 text-xs leading-relaxed text-parchment/80">
-                      長按或點擊射擊馬許；出現金色魔法陣時請直接點擊擊破。
+                      長按或點擊射擊馬許並可擊落空中彈幕；出現金色魔法陣時請直接點擊擊破。
                     </p>
                   </div>
                 </div>
