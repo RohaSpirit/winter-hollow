@@ -1,4 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { acquireSpriteClip } from "@/engine/sprite/SpriteLoader";
+import {
+  drawProjectileSprite,
+  drawSpriteClip,
+  resolveClipFrame,
+} from "@/engine/sprite/SpriteRenderer";
+import {
+  getCharacterSpritePack,
+  loadCharacterSpriteSet,
+} from "@/modules/coreCharactersModule";
 import {
   AreaRevealOverlay,
   type RevealData,
@@ -163,8 +173,10 @@ interface PlayerBolt {
   x: number;
   y: number;
   vx: number;
+  vy?: number;
   life: number;
   damage: number;
+  style?: "uppercut" | "thrust" | "spin";
 }
 
 interface DamagePopup {
@@ -949,64 +961,6 @@ export function SideScrollExpeditionModal({
       buildingImages.set(bldg.id, bi);
     }
 
-    const imgPlayer = new Image();
-    imgPlayer.src =
-      playerGender === "girl"
-        ? SCENE_ASSETS.playerSpriteGirl
-        : SCENE_ASSETS.playerSpriteBoy;
-    let playerCutout: HTMLCanvasElement | null = null;
-    if (imgPlayer.complete && imgPlayer.naturalWidth > 0) {
-      playerCutout = cutoutCornerBackground(imgPlayer);
-    } else {
-      imgPlayer.onload = () => {
-        playerCutout = cutoutCornerBackground(imgPlayer);
-      };
-    }
-
-    const imgAttack = new Image();
-    imgAttack.src =
-      playerGender === "girl"
-        ? SCENE_ASSETS.playerGirlAttack
-        : SCENE_ASSETS.playerBoyAttack;
-
-    const imgWalk = new Image();
-    imgWalk.src =
-      playerGender === "girl"
-        ? SCENE_ASSETS.playerGirlWalk
-        : SCENE_ASSETS.playerBoyWalk;
-
-    const imgJump = new Image();
-    imgJump.src =
-      playerGender === "girl"
-        ? SCENE_ASSETS.playerGirlJump
-        : SCENE_ASSETS.playerBoyJump;
-
-    const imgDoubleJump = new Image();
-    imgDoubleJump.src =
-      playerGender === "girl"
-        ? SCENE_ASSETS.playerGirlDoubleJump
-        : SCENE_ASSETS.playerBoyDoubleJump;
-
-    const imgCrouch = new Image();
-    imgCrouch.src =
-      playerGender === "girl"
-        ? SCENE_ASSETS.playerGirlCrouch
-        : SCENE_ASSETS.playerBoyCrouch;
-
-    const imgKnockdown = new Image();
-    imgKnockdown.src =
-      playerGender === "girl"
-        ? SCENE_ASSETS.playerGirlKnockdown
-        : SCENE_ASSETS.playerBoyKnockdown;
-    let knockdownCutout: HTMLCanvasElement | null = null;
-    if (imgKnockdown.complete && imgKnockdown.naturalWidth > 0) {
-      knockdownCutout = cutoutCornerBackground(imgKnockdown);
-    } else {
-      imgKnockdown.onload = () => {
-        knockdownCutout = cutoutCornerBackground(imgKnockdown);
-      };
-    }
-
     const imgPortalSheet = new Image();
     imgPortalSheet.src = SCENE_ASSETS.expeditionPortalSheet;
     const imgVillagePortal = new Image();
@@ -1337,36 +1291,21 @@ export function SideScrollExpeditionModal({
     const vfxSilverSkySplit = loadGifFrames(SCENE_ASSETS.fxSilverSkySplitGif);
     const vfxKaiPoint = loadGifFrames(SCENE_ASSETS.kaiWhitePointGif);
     const vfxSilverKnight = loadGifFrames(SCENE_ASSETS.fxSilverKnightChargeGif);
-    const gifPlayerAtkUppercut = loadGifFrames(
-      playerGender === "boy"
-        ? SCENE_ASSETS.playerBoyAttackUppercutGif
-        : SCENE_ASSETS.playerGirlAttackUppercutGif,
-      true,
+    const playerSpriteSet = loadCharacterSpriteSet(
+      getCharacterSpritePack(playerGender),
     );
-    const gifPlayerAtkThrust = loadGifFrames(
-      playerGender === "boy"
-        ? SCENE_ASSETS.playerBoyAttackThrustGif
-        : SCENE_ASSETS.playerGirlAttackThrustGif,
-      true,
-    );
-    const gifPlayerAtkSpin = loadGifFrames(
-      playerGender === "boy"
-        ? SCENE_ASSETS.playerBoyAttackSpinGif
-        : SCENE_ASSETS.playerGirlAttackSpinGif,
-      true,
-    );
-    const gifDoubleJumpJet = loadGifFrames(
-      playerGender === "boy"
-        ? SCENE_ASSETS.fxDoubleJumpBoyGif
-        : SCENE_ASSETS.fxDoubleJumpGirlGif,
-      true,
-    );
-    const gifPlayerIdle = loadGifFrames(
-      playerGender === "boy"
-        ? SCENE_ASSETS.playerBoyIdleGif
-        : SCENE_ASSETS.playerGirlIdleGif,
-      true,
-    );
+    const doubleJumpJetClip = acquireSpriteClip({
+      id: playerGender === "boy" ? "fx-double-jump-boy" : "fx-double-jump-girl",
+      src:
+        playerGender === "boy"
+          ? SCENE_ASSETS.fxDoubleJumpBoyGif
+          : SCENE_ASSETS.fxDoubleJumpGirlGif,
+      kind: "gif",
+      targetVisualHeight: 98,
+      removeBlackBg: true,
+      autoNormalizeBounds: false,
+      loop: false,
+    });
     const imgWhiteCourtBg = new Image();
     imgWhiteCourtBg.src = SCENE_ASSETS.whiteCourtBg;
     const imgGoldenOperaBg = new Image();
@@ -1857,6 +1796,7 @@ export function SideScrollExpeditionModal({
         bossCutsceneTargetX !== null ||
         (silentBoss?.active && silentBoss.action === "whiteKingFlash") ||
         player.knockdownTimer > 0 ||
+        player.crouching ||
         player.attackCooldown > 0
       ) {
         return;
@@ -1876,23 +1816,31 @@ export function SideScrollExpeditionModal({
               ? "thrust"
               : "spin"
           : mode;
+      const isFinisher = player.comboStep === 2;
+      const isSpin = player.attackStyle === "spin";
+      const isUppercut = player.attackStyle === "uppercut";
+      const isThrust = player.attackStyle === "thrust";
       if (player.dashTimer <= 0) {
-        player.vx += player.attackFacing * 120;
+        player.vx += player.attackFacing * (isThrust ? 260 : 110);
       }
 
-      const isFinisher = player.comboStep === 2;
-      const slashRangeX = isFinisher ? 116 : 96;
+      const slashRangeX = isSpin ? 116 : isThrust ? 136 : 96;
       const slashCenterX = player.x + player.attackFacing * (slashRangeX * 0.52);
       const slashCenterY = player.crouching ? player.y - 26 : player.y - 40;
+      const attackDirs: (1 | -1)[] = isSpin
+        ? [player.facing, (-player.facing as 1 | -1)]
+        : [player.facing];
 
-      slashes.push({
-        x: player.x + player.facing * 26,
-        y: slashCenterY,
-        facing: player.facing,
-        life: 0.22,
-        maxLife: 0.22,
-        combo: player.comboStep,
-      });
+      for (const dir of attackDirs) {
+        slashes.push({
+          x: player.x + dir * 26,
+          y: slashCenterY,
+          facing: dir,
+          life: 0.22,
+          maxLife: 0.22,
+          combo: player.comboStep,
+        });
+      }
 
       // Spawn themed swirling autumn leaves (girl) or glowing lantern embers (boy)
       const moteCount = isFinisher ? 8 : 5;
@@ -1929,30 +1877,54 @@ export function SideScrollExpeditionModal({
         );
       }
 
-      bolts.push({
-        x: player.x + player.facing * 32,
-        y: slashCenterY,
-        vx: player.facing * 640,
-        life: 0.34,
-        damage: isFinisher ? 20 : 14,
-      });
+      for (const dir of attackDirs) {
+        if (isUppercut) {
+          for (const fanVy of [-340, -210, -80]) {
+            const fanVx = fanVy === -340 ? 520 : fanVy === -210 ? 590 : 630;
+            bolts.push({
+              x: player.x + dir * 32,
+              y: slashCenterY,
+              vx: dir * fanVx,
+              vy: fanVy,
+              life: 0.36,
+              damage: 10,
+              style: player.attackStyle,
+            });
+          }
+        } else {
+          bolts.push({
+            x: player.x + dir * 32,
+            y: slashCenterY,
+            vx: dir * (isThrust ? 940 : 640),
+            vy: 0,
+            life: isThrust ? 0.42 : 0.34,
+            damage: isFinisher ? 20 : isThrust ? 16 : 14,
+            style: player.attackStyle,
+          });
+        }
+      }
 
       audioEngine.playJump();
+
+      const inMeleeRangeX = (targetX: number, radius: number) =>
+        isSpin
+          ? Math.abs(targetX - player.x) <= radius + slashRangeX * 0.45
+          : Math.abs(targetX - slashCenterX) <= radius;
 
       let hitAny = false;
       if (silentBoss && silentBoss.active) {
         if (
-          Math.abs(silentBoss.x - slashCenterX) <= 102 &&
+          inMeleeRangeX(silentBoss.x, 102) &&
           Math.abs(player.y - silentBoss.y) <= 130
         ) {
-          damageSilentBoss(isFinisher ? 34 : 22, player.facing);
+          damageSilentBoss(isFinisher ? 34 : 22, silentBoss.x >= player.x ? 1 : -1);
           hitAny = true;
         }
         for (let bi = silentBoss.bolts.length - 1; bi >= 0; bi -= 1) {
           const sbBolt = silentBoss.bolts[bi]!;
           if (sbBolt.kind === "soulOrb") continue;
           if (
-            Math.abs(sbBolt.x - slashCenterX) <= slashRangeX * 0.65 &&
+            inMeleeRangeX(sbBolt.x, slashRangeX * 0.65) &&
             Math.abs(sbBolt.y - slashCenterY) <= 68
           ) {
             cancelSilentBossBolt(bi);
@@ -1964,7 +1936,7 @@ export function SideScrollExpeditionModal({
         const eb = enemyBolts[ebi]!;
         if (eb.kind !== "chefFlame") continue;
         if (
-          Math.abs(eb.x - slashCenterX) <= slashRangeX * 0.65 + 24 &&
+          inMeleeRangeX(eb.x, slashRangeX * 0.65 + 24) &&
           Math.abs(eb.y - slashCenterY) <= 68
         ) {
           destroyChefFood(ebi);
@@ -1976,12 +1948,14 @@ export function SideScrollExpeditionModal({
         const ex = en.x;
         const ey = en.y - en.h * 0.5;
         if (
-          Math.abs(ex - slashCenterX) <= slashRangeX * 0.55 + en.w * 0.45 &&
-          Math.abs(ey - slashCenterY) <= 58 + en.h * 0.45
+          inMeleeRangeX(ex, slashRangeX * 0.55 + en.w * 0.45) &&
+          (isUppercut
+            ? ey >= slashCenterY - 105 - en.h * 0.45 && ey <= slashCenterY + 58 + en.h * 0.45
+            : Math.abs(ey - slashCenterY) <= 58 + en.h * 0.45)
         ) {
           hitAny = true;
           const baseDmg = isFinisher ? 30 : 20;
-          damageEnemy(en, baseDmg, isFinisher, player.facing);
+          damageEnemy(en, baseDmg, isFinisher, ex >= player.x ? 1 : -1);
         }
       }
       if (!hitAny) {
@@ -2741,6 +2715,10 @@ export function SideScrollExpeditionModal({
       ) {
         e.preventDefault();
       }
+      if (warpingRef.current) {
+        e.preventDefault();
+        return;
+      }
       keys.add(code);
 
       if (code === "Escape" && !e.repeat && activeNpcDialogRef.current) {
@@ -3140,7 +3118,9 @@ export function SideScrollExpeditionModal({
 
       // 1. Player Physics
       if (warpingRef.current) {
+        keys.clear();
         player.dashTimer = 0;
+        player.dashCooldown = 0;
         player.vx = 0;
       } else {
         const isWhiteKingCutscene = Boolean(
@@ -3411,6 +3391,7 @@ export function SideScrollExpeditionModal({
       for (let i = bolts.length - 1; i >= 0; i -= 1) {
         const b = bolts[i]!;
         b.x += b.vx * dt;
+        if (b.vy) b.y += b.vy * dt;
         b.life -= dt;
 
         let consumed = false;
@@ -9746,136 +9727,75 @@ export function SideScrollExpeditionModal({
         ctx.restore();
       }
 
-      // 6. Dash Afterimages & Multi-Pose Player
-      const idleSprite =
-        playerCutout ??
-        (imgPlayer.complete && imgPlayer.naturalWidth > 0 ? imgPlayer : null);
-      const walkSprite =
-        imgWalk.complete && imgWalk.naturalWidth > 0 ? imgWalk : idleSprite;
-      const jumpSprite =
-        imgJump.complete && imgJump.naturalWidth > 0 ? imgJump : walkSprite;
-      const doubleJumpSprite =
-        imgDoubleJump && imgDoubleJump.complete && imgDoubleJump.naturalWidth > 0
-          ? imgDoubleJump
-          : jumpSprite;
-      const crouchSprite =
-        imgCrouch.complete && imgCrouch.naturalWidth > 0 ? imgCrouch : null;
-      const attackSprite =
-        imgAttack.complete && imgAttack.naturalWidth > 0 ? imgAttack : idleSprite;
-      const knockdownSprite =
-        knockdownCutout ??
-        (imgKnockdown.complete && imgKnockdown.naturalWidth > 0
-          ? imgKnockdown
-          : idleSprite);
-
-      const walkSw =
-        walkSprite instanceof HTMLCanvasElement
-          ? walkSprite.width
-          : walkSprite?.naturalWidth ?? 0;
-      const walkSh =
-        walkSprite instanceof HTMLCanvasElement
-          ? walkSprite.height
-          : walkSprite?.naturalHeight ?? 0;
-      const walkIsSheet = walkSw > walkSh * 1.4;
-
+      // 6. Dash Afterimages & Multi-Pose Player (via shared Sprite System)
       const isKnockedDown = player.knockdownTimer > 0;
       const isDashing = player.dashTimer > 0 && !isKnockedDown;
       const isAttacking = player.attackAnimTimer > 0 && !isKnockedDown;
       const isRunning = player.grounded && Math.abs(player.vx) > 28 && !isKnockedDown;
       player.crouchBlend += ((player.crouching ? 1 : 0) - player.crouchBlend) * Math.min(1, rawDt * 18);
       const renderFacing = isAttacking ? player.attackFacing : isDashing ? player.dashDir : player.facing;
-      const activeAttackGif = isAttacking
-        ? player.attackStyle === "uppercut"
-          ? gifPlayerAtkUppercut
-          : player.attackStyle === "thrust"
-            ? gifPlayerAtkThrust
-            : gifPlayerAtkSpin
-        : null;
-      const atkProg = isAttacking
-        ? Math.max(0, Math.min(1, (0.34 - player.attackAnimTimer) / 0.34))
-        : 0;
-      let atkGifFrame: ImageBitmap | null = null;
-      if (activeAttackGif && activeAttackGif.frames.length > 0) {
-        const totalMs = Math.max(100, activeAttackGif.totalDurationMs);
-        const targetMs = atkProg * totalMs;
-        let acc = 0;
-        for (let fi = 0; fi < activeAttackGif.frames.length; fi += 1) {
-          acc += activeAttackGif.durationsMs[fi] ?? 100;
-          if (targetMs <= acc) {
-            atkGifFrame = activeAttackGif.frames[fi] ?? null;
-            break;
-          }
-        }
-        if (!atkGifFrame) {
-          atkGifFrame =
-            activeAttackGif.frames[activeAttackGif.frames.length - 1] ?? null;
-        }
-      }
-      const isUsingAtkGif = Boolean(atkGifFrame);
+      const hasRealCrouch = Boolean(playerSpriteSet.crouch?.ready);
+      const hasDoubleJump = Boolean(playerSpriteSet.doubleJump?.ready);
       const isIdleState =
         !isKnockedDown &&
         !isAttacking &&
         !isDashing &&
         player.grounded &&
-        !(player.crouching && crouchSprite) &&
+        !(player.crouching && hasRealCrouch) &&
         !isRunning;
-      let idleGifFrame: ImageBitmap | null = null;
-      if (isIdleState && gifPlayerIdle.frames.length > 0) {
-        const totalMs = Math.max(100, gifPlayerIdle.totalDurationMs);
-        const targetMs = (t * 1000) % totalMs;
-        let acc = 0;
-        for (let fi = 0; fi < gifPlayerIdle.frames.length; fi += 1) {
-          acc += gifPlayerIdle.durationsMs[fi] ?? 100;
-          if (targetMs <= acc) {
-            idleGifFrame = gifPlayerIdle.frames[fi] ?? null;
-            break;
-          }
-        }
-        if (!idleGifFrame) {
-          idleGifFrame =
-            gifPlayerIdle.frames[gifPlayerIdle.frames.length - 1] ?? null;
-        }
-      }
-      const isUsingIdleGif = Boolean(!isUsingAtkGif && idleGifFrame);
-      const activePlayerSprite: CanvasImageSource | null = isKnockedDown
-        ? knockdownSprite
+      const atkProg = isAttacking
+        ? Math.max(0, Math.min(1, (0.34 - player.attackAnimTimer) / 0.34))
+        : 0;
+      const activeAttackClip = isAttacking
+        ? playerSpriteSet.attacks[player.attackStyle] ?? playerSpriteSet.attackFallback
+        : null;
+      const useAtkGif = Boolean(activeAttackClip && activeAttackClip.frames.length > 0);
+      const useIdleGif = Boolean(isIdleState && playerSpriteSet.idle.frames.length > 0);
+      const walkIsSheet = playerSpriteSet.walk.frameCount > 1;
+      const activeClip = isKnockedDown
+        ? playerSpriteSet.knockdown ?? playerSpriteSet.idleFallback
         : isAttacking
-          ? atkGifFrame ?? attackSprite
+          ? useAtkGif
+            ? activeAttackClip!
+            : playerSpriteSet.attackFallback
           : isDashing
-            ? walkSprite
+            ? playerSpriteSet.dash
             : !player.grounded
-              ? player.airJumpsLeft <= 0
-                ? doubleJumpSprite
-                : jumpSprite
-              : player.crouching && crouchSprite
-                ? crouchSprite
+              ? player.airJumpsLeft <= 0 && hasDoubleJump
+                ? playerSpriteSet.doubleJump!
+                : playerSpriteSet.jump
+              : player.crouching && hasRealCrouch
+                ? playerSpriteSet.crouch!
                 : isRunning && (walkIsSheet || Math.sin(player.walkPhase) >= 0)
-                  ? walkSprite
-                  : idleGifFrame ?? idleSprite;
-      const usingRealCrouch = Boolean(crouchSprite && activePlayerSprite === crouchSprite);
+                  ? playerSpriteSet.walk
+                  : useIdleGif
+                    ? playerSpriteSet.idle
+                    : playerSpriteSet.idleFallback;
+      const usingRealCrouch = Boolean(hasRealCrouch && activeClip === playerSpriteSet.crouch);
 
       for (const g of ghosts) {
-        const ghostSprite = attackSprite ?? walkSprite;
-        if (!ghostSprite) continue;
-        const sw =
-          ghostSprite instanceof HTMLCanvasElement
-            ? ghostSprite.width
-            : ghostSprite.naturalWidth;
-        const sh =
-          ghostSprite instanceof HTMLCanvasElement
-            ? ghostSprite.height
-            : ghostSprite.naturalHeight;
-        const isGhostSheet = sw > sh * 1.4;
-        const srcW = isGhostSheet ? sw / 4 : sw;
-        const drawH = 88;
-        const drawW = drawH * (srcW / Math.max(1, sh));
+        const ghostClip = playerSpriteSet.attackFallback ?? playerSpriteSet.walk;
+        const resolved = resolveClipFrame(ghostClip, { frameIndex: 0 });
+        if (!resolved) continue;
+        const gh = 88;
+        const gw = gh * (resolved.sw / Math.max(1, resolved.sh));
         ctx.save();
         ctx.globalAlpha = (g.life / 0.18) * 0.45;
         ctx.translate(g.x, g.y + 2);
         ctx.scale(g.facing * 1.12, 0.9);
         ctx.rotate(0.2);
         ctx.filter = "brightness(1.6) sepia(0.8) hue-rotate(-10deg)";
-        ctx.drawImage(ghostSprite, 0, 0, srcW, sh, -drawW / 2, -drawH, drawW, drawH);
+        ctx.drawImage(
+          resolved.source,
+          resolved.sx,
+          resolved.sy,
+          resolved.sw,
+          resolved.sh,
+          -gw / 2,
+          -gh,
+          gw,
+          gh,
+        );
         ctx.restore();
       }
 
@@ -9908,51 +9828,13 @@ export function SideScrollExpeditionModal({
             isRunning && !isAttacking && !isDashing
               ? 0.085 + Math.sin(player.walkPhase * 2) * 0.025
               : 0;
-          const airStretchX =
-            !player.grounded && !isAttacking && !isDashing
-              ? player.vy < -40
-                ? -0.07
-                : player.vy > 60
-                  ? 0.05
-                  : 0
-              : 0;
-          const airStretchY =
-            !player.grounded && !isAttacking && !isDashing
-              ? player.vy < -40
-                ? 0.1
-                : player.vy > 60
-                  ? -0.05
-                  : 0
-              : 0;
           const airTilt =
             !player.grounded && !isAttacking && !isDashing
               ? Math.max(-0.18, Math.min(0.2, player.vy * 0.00026))
               : 0;
-          const breath =
-            !isRunning && player.grounded && !isAttacking && !isDashing
-              ? Math.sin(t * 2.8) * 0.024
-              : 0;
-          const strideScale =
-            isRunning && !isAttacking && !isDashing
-              ? Math.sin(player.walkPhase * 2) * 0.04
-              : 0;
 
-          let sx =
-            1 -
-            breath * 0.65 +
-            player.landSquash -
-            player.jumpStretch * 0.65 +
-            strideScale * 0.4 +
-            airStretchX +
-            crouchAmt * 0.16;
-          let sy =
-            1 +
-            breath -
-            player.landSquash * 0.85 +
-            player.jumpStretch -
-            strideScale * 0.4 +
-            airStretchY -
-            crouchAmt * 0.33;
+          let sx = 1 + crouchAmt * 0.16;
+          let sy = 1 - crouchAmt * 0.33;
           let rot = runLean + airTilt + crouchAmt * 0.12;
           let lungeShift = 0;
           let attackLift = 0;
@@ -9980,86 +9862,33 @@ export function SideScrollExpeditionModal({
             }
           }
 
-          if (activePlayerSprite) {
-            const sw =
-              activePlayerSprite instanceof HTMLImageElement
-                ? activePlayerSprite.naturalWidth
-                : Number((activePlayerSprite as { width?: number }).width || 1);
-            const sh =
-              activePlayerSprite instanceof HTMLImageElement
-                ? activePlayerSprite.naturalHeight
-                : Number((activePlayerSprite as { height?: number }).height || 1);
-            const isSheet = !isUsingAtkGif && !isUsingIdleGif && sw > sh * 1.4;
-            const frameCount = isSheet ? 4 : 1;
-            const frameW = sw / frameCount;
-            const frameIdx = isSheet
-              ? isDashing
-                ? 0
-                : ((Math.floor(player.walkPhase / 1.45) % frameCount) + frameCount) % frameCount
-              : 0;
-            const isUsingDoubleJump = Boolean(
-              doubleJumpSprite && activePlayerSprite === doubleJumpSprite,
-            );
-            const drawH = isKnockedDown
-              ? 80
-              : isUsingAtkGif
-                ? 128
-                : isUsingIdleGif
-                  ? 114
-                  : usingRealCrouch
-                    ? 88
-                    : isUsingDoubleJump
-                      ? 113
-                      : isAttacking
-                        ? 106
-                        : playerGender === "girl"
-                          ? 106
-                          : 108;
-            const drawW = drawH * (frameW / Math.max(1, sh));
-            ctx.translate(
-              player.x + lungeShift,
-              player.y + (isUsingAtkGif ? 10 : isUsingIdleGif ? 4 : 2) - bounce - attackLift,
-            );
-            ctx.scale(renderFacing * sx, sy);
-            if (!isKnockedDown && !isUsingAtkGif && !isUsingIdleGif && rot !== 0) {
-              ctx.rotate(rot);
-            }
-            if (isDashing) {
-              ctx.save();
-              ctx.strokeStyle =
-                playerGender === "girl"
-                  ? "rgba(251, 113, 133, 0.72)"
-                  : "rgba(253, 224, 71, 0.72)";
-              ctx.lineWidth = 2.4;
-              ctx.lineCap = "round";
-              for (let slIdx = 0; slIdx < 3; slIdx += 1) {
-                const ly = -drawH * (0.28 + slIdx * 0.24);
-                ctx.beginPath();
-                ctx.moveTo(-drawW * 0.42, ly);
-                ctx.lineTo(-drawW * 0.95 - slIdx * 10, ly);
-                ctx.stroke();
-              }
-              ctx.restore();
-            }
-            ctx.imageSmoothingEnabled = false;
-            ctx.shadowColor = isAttacking
+          drawSpriteClip(ctx, activeClip, {
+            x: player.x + lungeShift,
+            y: player.y - bounce - attackLift,
+            facing: renderFacing,
+            animTimeSec: t,
+            progress: useAtkGif ? atkProg : undefined,
+            frameIndex:
+              activeClip.frameCount > 1 && activeClip.frames.length === 0
+                ? isDashing
+                  ? 0
+                  : Math.floor(player.walkPhase / 1.45)
+                : undefined,
+            scaleX: sx,
+            scaleY: sy,
+            rotation: !isKnockedDown && !useAtkGif && !useIdleGif ? rot : 0,
+            dashLinesColor: isDashing
+              ? playerGender === "girl"
+                ? "rgba(251, 113, 133, 0.72)"
+                : "rgba(253, 224, 71, 0.72)"
+              : undefined,
+            shadowColor: isAttacking
               ? "rgba(253, 224, 71, 0.65)"
               : isDashing
                 ? "rgba(186, 230, 253, 0.75)"
-                : "rgba(251, 191, 36, 0.45)";
-            ctx.shadowBlur = isAttacking || isDashing ? 18 : 12;
-            ctx.drawImage(
-              activePlayerSprite,
-              frameIdx * frameW,
-              0,
-              frameW,
-              sh,
-              -drawW / 2,
-              -drawH,
-              drawW,
-              drawH,
-            );
-          }
+                : "rgba(251, 191, 36, 0.45)",
+            shadowBlur: isAttacking || isDashing ? 18 : 12,
+          });
           ctx.restore();
         }
       }
@@ -10152,31 +9981,19 @@ export function SideScrollExpeditionModal({
       for (const dj of doubleJumpJets) {
         const p = Math.max(0, dj.timer / dj.maxTimer);
         const expand = 1 - p;
-        if (gifDoubleJumpJet.frames.length > 0) {
-          const totalMs = Math.max(100, gifDoubleJumpJet.totalDurationMs);
-          const targetMs = expand * totalMs;
-          let acc = 0;
-          let djFrame: ImageBitmap | null = null;
-          for (let fi = 0; fi < gifDoubleJumpJet.frames.length; fi += 1) {
-            acc += gifDoubleJumpJet.durationsMs[fi] ?? 100;
-            if (targetMs <= acc) {
-              djFrame = gifDoubleJumpJet.frames[fi] ?? null;
-              break;
-            }
-          }
-          if (!djFrame) {
-            djFrame = gifDoubleJumpJet.frames[gifDoubleJumpJet.frames.length - 1] ?? null;
-          }
-          if (djFrame) {
-            const dh = 98;
-            const dw = dh * (djFrame.width / Math.max(1, djFrame.height));
-            ctx.save();
-            ctx.globalAlpha = Math.min(1, p * 1.4);
-            ctx.globalCompositeOperation = "lighter";
-            ctx.drawImage(djFrame, dj.x - dw / 2, dj.y - 12, dw, dh);
-            ctx.restore();
-            continue;
-          }
+        const djResolved =
+          doubleJumpJetClip.frames.length > 0
+            ? resolveClipFrame(doubleJumpJetClip, { progress: expand })
+            : null;
+        if (djResolved) {
+          const dh = 98;
+          const dw = dh * (djResolved.sw / Math.max(1, djResolved.sh));
+          ctx.save();
+          ctx.globalAlpha = Math.min(1, p * 1.4);
+          ctx.globalCompositeOperation = "lighter";
+          ctx.drawImage(djResolved.source, dj.x - dw / 2, dj.y - 12, dw, dh);
+          ctx.restore();
+          continue;
         }
         const accent = isGirl ? "#fb7185" : "#fde047";
         ctx.save();
@@ -10209,6 +10026,19 @@ export function SideScrollExpeditionModal({
 
       // Upgraded Comet Fireball (Boy) / Spinning Autumn Wind Crescent (Girl)
       for (const b of bolts) {
+        const bStyle = b.style ?? "uppercut";
+        if (
+          drawProjectileSprite(ctx, playerSpriteSet.projectiles[bStyle], {
+            x: b.x,
+            y: b.y,
+            vx: b.vx,
+            vy: b.vy ?? 0,
+            style: bStyle,
+            timeSec: t,
+          })
+        ) {
+          continue;
+        }
         const dir = b.vx >= 0 ? 1 : -1;
         ctx.save();
         // Glowing tapered ribbon tail

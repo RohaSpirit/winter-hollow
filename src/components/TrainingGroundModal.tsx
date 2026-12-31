@@ -1,6 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  resolveTunerClip,
+  SpriteTunerOverlay,
+  type SpriteTunerState,
+} from "@/components/SpriteTunerOverlay";
 import { SCENE_ASSETS } from "@/data/sceneData";
+import { acquireSpriteClip } from "@/engine/sprite/SpriteLoader";
+import {
+  drawProjectileSprite,
+  drawSpriteClip,
+  resolveClipFrame,
+} from "@/engine/sprite/SpriteRenderer";
 import { audioEngine } from "@/lib/audio";
+import {
+  getCharacterSpritePack,
+  loadCharacterSpriteSet,
+} from "@/modules/coreCharactersModule";
 import type { PlayerGender } from "@/types";
 
 interface TrainingGroundModalProps {
@@ -60,101 +75,6 @@ function getGroundYAt(x: number): number {
   return BASE_GROUND_Y;
 }
 
-interface GifFrameAsset {
-  img: HTMLImageElement;
-  frames: ImageBitmap[];
-  durationsMs: number[];
-  totalDurationMs: number;
-}
-
-function removeBlackBgToBitmap(
-  source: CanvasImageSource,
-  w: number,
-  h: number,
-): Promise<ImageBitmap> {
-  const off = document.createElement("canvas");
-  off.width = w;
-  off.height = h;
-  const octx = off.getContext("2d");
-  if (!octx) return createImageBitmap(source);
-  octx.drawImage(source, 0, 0, w, h);
-  const imgData = octx.getImageData(0, 0, w, h);
-  const data = imgData.data;
-  const total = w * h;
-  const visited = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-
-  const isDark = (idx: number) => {
-    const p = idx * 4;
-    if ((data[p + 3] ?? 0) < 16) return true;
-    return (data[p] ?? 0) < 30 && (data[p + 1] ?? 0) < 30 && (data[p + 2] ?? 0) < 30;
-  };
-  const enqueue = (idx: number) => {
-    if (visited[idx] || !isDark(idx)) return;
-    visited[idx] = 1;
-    queue[tail] = idx;
-    tail += 1;
-  };
-  for (let x = 0; x < w; x += 1) {
-    enqueue(x);
-    enqueue((h - 1) * w + x);
-  }
-  for (let y = 1; y < h - 1; y += 1) {
-    enqueue(y * w);
-    enqueue(y * w + (w - 1));
-  }
-  while (head < tail) {
-    const idx = queue[head]!;
-    head += 1;
-    data[idx * 4 + 3] = 0;
-    const x = idx % w;
-    const y = (idx - x) / w;
-    if (x > 0) enqueue(idx - 1);
-    if (x < w - 1) enqueue(idx + 1);
-    if (y > 0) enqueue(idx - w);
-    if (y < h - 1) enqueue(idx + w);
-  }
-  octx.putImageData(imgData, 0, 0);
-  return createImageBitmap(off);
-}
-
-function getSourceDims(src: CanvasImageSource): { w: number; h: number } {
-  if (src instanceof HTMLImageElement) {
-    return { w: Math.max(1, src.naturalWidth), h: Math.max(1, src.naturalHeight) };
-  }
-  const vf = src as unknown as {
-    displayWidth?: number;
-    displayHeight?: number;
-    codedWidth?: number;
-    codedHeight?: number;
-    width?: number;
-    height?: number;
-  };
-  return {
-    w: Math.max(1, Number(vf.displayWidth ?? vf.codedWidth ?? vf.width ?? 1)),
-    h: Math.max(1, Number(vf.displayHeight ?? vf.codedHeight ?? vf.height ?? 1)),
-  };
-}
-
-function getGifFrame(
-  asset: GifFrameAsset,
-  elapsedSec: number,
-): CanvasImageSource | null {
-  if (asset.frames.length > 0) {
-    const totalMs = Math.max(100, asset.totalDurationMs);
-    const targetMs = Math.min(totalMs, Math.max(0, elapsedSec * 1000));
-    let acc = 0;
-    for (let i = 0; i < asset.frames.length; i += 1) {
-      acc += asset.durationsMs[i] ?? 100;
-      if (targetMs <= acc) return asset.frames[i] ?? null;
-    }
-    return asset.frames[asset.frames.length - 1] ?? null;
-  }
-  return asset.img.complete && asset.img.naturalWidth > 0 ? asset.img : null;
-}
-
 export function TrainingGroundModal({
   playerGender,
   onClose,
@@ -170,6 +90,36 @@ export function TrainingGroundModal({
   playerAttackModeRef.current = playerAttackMode;
 
   const [actionReadout, setActionReadout] = useState("待機");
+  const [girlSkinId, setGirlSkinId] = useState<
+    | "default-girl"
+    | "girl-caterpillar"
+    | "girl-blackcat"
+    | "girl-mushroom"
+    | "girl-pajama"
+    | "girl-snowman"
+    | "girl-valkyrie"
+    | "girl-calico"
+  >("girl-calico");
+  const [tunerOpen, setTunerOpen] = useState(false);
+  const [tunerState, setTunerState] = useState<SpriteTunerState>({
+    previewClipKey: "auto",
+    lockedFrame: -1,
+    playbackSpeed: 1,
+    showGhostOverlay: false,
+  });
+  const tunerStateRef = useRef(tunerState);
+  tunerStateRef.current = tunerState;
+
+  const activeSpriteSet = useMemo(
+    () =>
+      loadCharacterSpriteSet(
+        getCharacterSpritePack(
+          playerGender,
+          playerGender === "boy" ? undefined : girlSkinId,
+        ),
+      ),
+    [girlSkinId, playerGender],
+  );
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -180,129 +130,19 @@ export function TrainingGroundModal({
     canvas.width = LOGICAL_W;
     canvas.height = LOGICAL_H;
 
-    const loadImg = (src: string) => {
-      const img = new Image();
-      img.src = src;
-      return img;
-    };
-
     const isBoy = playerGender === "boy";
-    const imgPlayerBase = loadImg(
-      isBoy ? SCENE_ASSETS.playerSpriteBoy : SCENE_ASSETS.playerSpriteGirl,
-    );
-    const imgPlayerWalk = loadImg(
-      isBoy ? SCENE_ASSETS.playerBoyWalk : SCENE_ASSETS.playerGirlWalk,
-    );
-    const imgPlayerAttack = loadImg(
-      isBoy ? SCENE_ASSETS.playerBoyAttack : SCENE_ASSETS.playerGirlAttack,
-    );
-    const imgPlayerJump = loadImg(
-      isBoy ? SCENE_ASSETS.playerBoyJump : SCENE_ASSETS.playerGirlJump,
-    );
-    const imgPlayerDoubleJump = loadImg(
-      isBoy
-        ? SCENE_ASSETS.playerBoyDoubleJump
-        : SCENE_ASSETS.playerGirlDoubleJump,
-    );
-    const imgPlayerCrouch = loadImg(
-      isBoy ? SCENE_ASSETS.playerBoyCrouch : SCENE_ASSETS.playerGirlCrouch,
-    );
-
-    let gifDecodeCancelled = false;
-    const gifAssetsToCleanup: GifFrameAsset[] = [];
-    const loadGifFrames = (src: string): GifFrameAsset => {
-      const img = loadImg(src);
-      const asset: GifFrameAsset = {
-        img,
-        frames: [],
-        durationsMs: [],
-        totalDurationMs: 0,
-      };
-      gifAssetsToCleanup.push(asset);
-      if (typeof window !== "undefined" && "ImageDecoder" in window) {
-        fetch(src)
-          .then((res) => res.arrayBuffer())
-          .then(async (buf) => {
-            if (gifDecodeCancelled) return;
-            const DecoderCtor = (
-              window as unknown as {
-                ImageDecoder: new (init: {
-                  data: ArrayBuffer;
-                  type: string;
-                }) => {
-                  tracks: {
-                    ready: Promise<void>;
-                    selectedTrack?: { frameCount: number };
-                  };
-                  decode: (opts: {
-                    frameIndex: number;
-                  }) => Promise<{
-                    image: CanvasImageSource & {
-                      duration?: number;
-                      close?: () => void;
-                    };
-                  }>;
-                  close: () => void;
-                };
-              }
-            ).ImageDecoder;
-            const decoder = new DecoderCtor({ data: buf, type: "image/gif" });
-            await decoder.tracks.ready;
-            const count = decoder.tracks.selectedTrack?.frameCount ?? 1;
-            for (let i = 0; i < count; i += 1) {
-              if (gifDecodeCancelled) break;
-              const decoded = await decoder.decode({ frameIndex: i });
-              const durMs =
-                decoded.image.duration && decoded.image.duration > 0
-                  ? decoded.image.duration / 1000
-                  : 100;
-              const dims = getSourceDims(decoded.image);
-              const bmp = await removeBlackBgToBitmap(
-                decoded.image,
-                dims.w,
-                dims.h,
-              );
-              decoded.image.close?.();
-              if (gifDecodeCancelled) {
-                bmp.close();
-                break;
-              }
-              asset.frames.push(bmp);
-              asset.durationsMs.push(durMs);
-              asset.totalDurationMs += durMs;
-            }
-            decoder.close();
-          })
-          .catch(() => {});
-      }
-      return asset;
-    };
-
-    const gifAtkUppercut = loadGifFrames(
-      isBoy
-        ? SCENE_ASSETS.playerBoyAttackUppercutGif
-        : SCENE_ASSETS.playerGirlAttackUppercutGif,
-    );
-    const gifAtkThrust = loadGifFrames(
-      isBoy
-        ? SCENE_ASSETS.playerBoyAttackThrustGif
-        : SCENE_ASSETS.playerGirlAttackThrustGif,
-    );
-    const gifAtkSpin = loadGifFrames(
-      isBoy
-        ? SCENE_ASSETS.playerBoyAttackSpinGif
-        : SCENE_ASSETS.playerGirlAttackSpinGif,
-    );
-    const gifDoubleJumpJet = loadGifFrames(
-      isBoy
+    const spriteSet = activeSpriteSet;
+    const doubleJumpJetClip = acquireSpriteClip({
+      id: isBoy ? "fx-double-jump-boy" : "fx-double-jump-girl",
+      src: isBoy
         ? SCENE_ASSETS.fxDoubleJumpBoyGif
         : SCENE_ASSETS.fxDoubleJumpGirlGif,
-    );
-    const gifPlayerIdle = loadGifFrames(
-      isBoy
-        ? SCENE_ASSETS.playerBoyIdleGif
-        : SCENE_ASSETS.playerGirlIdleGif,
-    );
+      kind: "gif",
+      targetVisualHeight: 98,
+      removeBlackBg: true,
+      autoNormalizeBounds: false,
+      loop: false,
+    });
 
     let pX = 240;
     let pY = getGroundYAt(240);
@@ -321,6 +161,7 @@ export function TrainingGroundModal({
     let pComboReset = 0;
     let pWalkPhase = 0;
     let pCrouching = false;
+    let pDropThroughTimer = 0;
     let pCrouchBlend = 0;
     let pLandSquash = 0;
     let pJumpStretch = 0;
@@ -344,8 +185,10 @@ export function TrainingGroundModal({
       x: number;
       y: number;
       vx: number;
+      vy: number;
       r: number;
       life: number;
+      style: "uppercut" | "thrust" | "spin";
     }[] = [];
     const doubleJumpJets: {
       x: number;
@@ -357,7 +200,7 @@ export function TrainingGroundModal({
     const keys = new Set<string>();
 
     const triggerSlash = () => {
-      if (pAttackCooldown > 0) return;
+      if (pAttackCooldown > 0 || pCrouching) return;
       const nextStep = (pComboReset > 0 ? (pComboStep + 1) % 3 : 0) as
         | 0
         | 1
@@ -375,40 +218,71 @@ export function TrainingGroundModal({
               ? "thrust"
               : "spin"
           : mode;
+      const isSpin = pAttackStyle === "spin";
+      const isUppercut = pAttackStyle === "uppercut";
+      const isThrust = pAttackStyle === "thrust";
       pAttackFacing = pFacing;
       if (pDashTimer <= 0) {
-        pVx += pAttackFacing * 120;
+        pVx += pAttackFacing * (isThrust ? 260 : 110);
       }
 
       const slashY = pCrouching ? pY - 26 : pY - 40;
-      slashes.push({
-        x: pX + pAttackFacing * 26,
-        y: slashY,
-        dir: pAttackFacing,
-        timer: 0.22,
-        maxTimer: 0.22,
-        comboStep: nextStep,
-      });
-      fireballs.push({
-        x: pX + pAttackFacing * 32,
-        y: slashY,
-        vx: pAttackFacing * 640,
-        r: nextStep === 2 ? 13 : 10,
-        life: 0.34,
-      });
+      const attackDirs: (1 | -1)[] = isSpin ? [pAttackFacing, (-pAttackFacing as 1 | -1)] : [pAttackFacing];
+      for (const dir of attackDirs) {
+        slashes.push({
+          x: pX + dir * 26,
+          y: slashY,
+          dir,
+          timer: 0.22,
+          maxTimer: 0.22,
+          comboStep: nextStep,
+        });
+        if (isUppercut) {
+          for (const fanVy of [-340, -210, -80]) {
+            const fanVx = fanVy === -340 ? 520 : fanVy === -210 ? 590 : 630;
+            fireballs.push({
+              x: pX + dir * 32,
+              y: slashY,
+              vx: dir * fanVx,
+              vy: fanVy,
+              r: 9,
+              life: 0.36,
+              style: pAttackStyle,
+            });
+          }
+        } else {
+          fireballs.push({
+            x: pX + dir * 32,
+            y: slashY,
+            vx: dir * (isThrust ? 940 : 640),
+            vy: 0,
+            r: isSpin ? 13 : isThrust ? 11 : 10,
+            life: isThrust ? 0.42 : 0.34,
+            style: pAttackStyle,
+          });
+        }
+      }
       audioEngine.playJump();
 
-      if (Math.abs(pX + pAttackFacing * 56 - dummyX) < 75 && Math.abs(pY - dummyY) < 110) {
+      const hitBySpin = isSpin && Math.abs(pX - dummyX) < 120;
+      const hitFront =
+        Math.abs(pX + pAttackFacing * (isThrust ? 74 : 56) - dummyX) <
+        (isThrust ? 95 : 75);
+      const hitVert = isUppercut
+        ? dummyY >= pY - 155 && dummyY <= pY + 75
+        : Math.abs(pY - dummyY) < 110;
+      if ((hitBySpin || hitFront) && hitVert) {
         dummyHitFlash = 0.16;
-        dummyWobble = pAttackFacing * 0.22;
+        dummyWobble = (dummyX >= pX ? 1 : -1) * 0.22;
         audioEngine.playWoodTap();
       }
     };
 
     const triggerJump = () => {
       if (pJumpsLeft <= 0) return;
-      // Drop through floating platform if holding Down
+      // Drop through floating platform if holding Down + Jump
       if (pCrouching && pOnGround && pY < getGroundYAt(pX) - 6) {
+        pDropThroughTimer = 0.2;
         pY += 10;
         pOnGround = false;
         pCrouching = false;
@@ -491,7 +365,10 @@ export function TrainingGroundModal({
 
       if (pDashCooldown > 0) pDashCooldown = Math.max(0, pDashCooldown - dt);
       if (pAttackCooldown > 0) pAttackCooldown = Math.max(0, pAttackCooldown - dt);
-      if (pAttackAnimTimer > 0) pAttackAnimTimer = Math.max(0, pAttackAnimTimer - dt);
+      const animSpeed = tunerStateRef.current.playbackSpeed;
+      if (pAttackAnimTimer > 0) {
+        pAttackAnimTimer = Math.max(0, pAttackAnimTimer - dt * animSpeed);
+      }
       if (pLandSquash > 0) pLandSquash = Math.max(0, pLandSquash - dt * 1.45);
       if (pJumpStretch > 0) pJumpStretch = Math.max(0, pJumpStretch - dt * 1.25);
       if (dummyHitFlash > 0) dummyHitFlash = Math.max(0, dummyHitFlash - dt);
@@ -526,12 +403,14 @@ export function TrainingGroundModal({
         }
       }
 
+      if (pDropThroughTimer > 0) pDropThroughTimer = Math.max(0, pDropThroughTimer - dt);
+
       pVy += 1550 * dt;
       pX = Math.max(36, Math.min(WORLD_W - 36, pX + pVx * dt));
       pY += pVy * dt;
 
       pOnGround = false;
-      if (pVy >= 0 && !(holdDown && wasOnGround && prevY < getGroundYAt(pX) - 6)) {
+      if (pVy >= 0 && pDropThroughTimer <= 0) {
         for (const plat of TRAINING_PLATFORMS) {
           if (
             pX >= plat.x - 16 &&
@@ -588,6 +467,7 @@ export function TrainingGroundModal({
         const fb = fireballs[i];
         if (!fb) continue;
         fb.x += fb.vx * dt;
+        fb.y += fb.vy * dt;
         fb.life -= dt;
         if (
           Math.abs(fb.x - dummyX) < 32 &&
@@ -627,15 +507,15 @@ export function TrainingGroundModal({
         setActionReadout(nextLabel);
       }
 
-      // --- RENDER (Pure White Background + Clean Architectural Lines) ---
-      ctx.fillStyle = "#ffffff";
+      // --- RENDER (Warm Parchment & Gentle Earth Tones) ---
+      ctx.fillStyle = "#efe6d5";
       ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
       ctx.save();
       ctx.translate(-cameraX, 0);
 
-      // Subtle architectural grid lines
-      ctx.strokeStyle = "#e2e8f0";
+      // Subtle parchment grid lines
+      ctx.strokeStyle = "#e2d5bf";
       ctx.lineWidth = 1;
       for (let gx = 0; gx <= WORLD_W; gx += 80) {
         ctx.beginPath();
@@ -650,8 +530,8 @@ export function TrainingGroundModal({
         ctx.stroke();
       }
 
-      // Ground Floor (Pure white fill + crisp black top line + subtle tick marks)
-      ctx.fillStyle = "#ffffff";
+      // Ground Floor (Warm earth sand fill + umber top line + hatch marks)
+      ctx.fillStyle = "#d7c4a8";
       ctx.beginPath();
       ctx.moveTo(0, LOGICAL_H);
       for (const seg of GROUND_SEGMENTS) {
@@ -662,7 +542,7 @@ export function TrainingGroundModal({
       ctx.closePath();
       ctx.fill();
 
-      ctx.strokeStyle = "#0f172a";
+      ctx.strokeStyle = "#6b533b";
       ctx.lineWidth = 3;
       ctx.beginPath();
       for (let i = 0; i < GROUND_SEGMENTS.length; i += 1) {
@@ -673,7 +553,7 @@ export function TrainingGroundModal({
       ctx.stroke();
 
       // Ground hatch lines
-      ctx.strokeStyle = "#94a3b8";
+      ctx.strokeStyle = "#ab9476";
       ctx.lineWidth = 1.2;
       for (let hx = 20; hx < WORLD_W; hx += 40) {
         const hy = getGroundYAt(hx);
@@ -683,10 +563,10 @@ export function TrainingGroundModal({
         ctx.stroke();
       }
 
-      // Floating Platforms (pure white + black outline)
+      // Floating Platforms (warm earth fill + umber outline)
       for (const plat of TRAINING_PLATFORMS) {
-        ctx.fillStyle = "#ffffff";
-        ctx.strokeStyle = "#0f172a";
+        ctx.fillStyle = "#e3d4bc";
+        ctx.strokeStyle = "#6b533b";
         ctx.lineWidth = 2.5;
         ctx.fillRect(plat.x, plat.y, plat.w, 14);
         ctx.strokeRect(plat.x, plat.y, plat.w, 14);
@@ -696,8 +576,8 @@ export function TrainingGroundModal({
       ctx.save();
       ctx.translate(dummyX, dummyY);
       ctx.rotate(dummyWobble);
-      ctx.strokeStyle = dummyHitFlash > 0 ? "#ef4444" : "#0f172a";
-      ctx.fillStyle = dummyHitFlash > 0 ? "#fee2e2" : "#ffffff";
+      ctx.strokeStyle = dummyHitFlash > 0 ? "#e11d48" : "#5c4632";
+      ctx.fillStyle = dummyHitFlash > 0 ? "#9f1239" : "#cbb696";
       ctx.lineWidth = 2.5;
       // Post
       ctx.beginPath();
@@ -713,177 +593,178 @@ export function TrainingGroundModal({
       ctx.stroke();
       ctx.restore();
 
-      // Player Sprite
+      // Player Sprite (via shared Sprite System)
       const isAttacking = pAttackAnimTimer > 0;
       const isDashing = pDashTimer > 0;
       const isMoving = Math.abs(pVx) > 20;
       pCrouchBlend += ((pCrouching ? 1 : 0) - pCrouchBlend) * Math.min(1, dt * 18);
       const renderFacing = isAttacking ? pAttackFacing : pFacing;
-      const hasRealCrouch = Boolean(
-        imgPlayerCrouch && imgPlayerCrouch.complete && imgPlayerCrouch.naturalWidth > 0,
-      );
-      const hasDoubleJump = Boolean(
-        imgPlayerDoubleJump &&
-          imgPlayerDoubleJump.complete &&
-          imgPlayerDoubleJump.naturalWidth > 0,
-      );
-      const pImg = isAttacking
-        ? imgPlayerAttack
-        : isDashing
-          ? imgPlayerWalk
-          : !pOnGround
-            ? pJumpsLeft <= 0 && hasDoubleJump
-              ? imgPlayerDoubleJump!
-              : imgPlayerJump
-            : pCrouching && hasRealCrouch
-              ? imgPlayerCrouch!
-              : isMoving
-                ? imgPlayerWalk
-                : imgPlayerBase;
-      const usingRealCrouch = Boolean(hasRealCrouch && pImg === imgPlayerCrouch);
-      const activeAttackGif = isAttacking
-        ? pAttackStyle === "uppercut"
-          ? gifAtkUppercut
-          : pAttackStyle === "thrust"
-            ? gifAtkThrust
-            : gifAtkSpin
-        : null;
-      const atkProg = isAttacking
-        ? Math.max(0, Math.min(1, (0.34 - pAttackAnimTimer) / 0.34))
-        : 0;
-      const atkGifFrame =
-        activeAttackGif && activeAttackGif.frames.length > 0
-          ? getGifFrame(
-              activeAttackGif,
-              atkProg * Math.max(0.25, activeAttackGif.totalDurationMs / 1000),
-            )
-          : null;
+      const hasRealCrouch = Boolean(spriteSet.crouch?.ready);
+      const hasDoubleJump = Boolean(spriteSet.doubleJump?.ready);
       const isIdleState =
         !isAttacking &&
         !isDashing &&
         pOnGround &&
         !(pCrouching && hasRealCrouch) &&
         !isMoving;
-      const idleGifFrame =
-        isIdleState && gifPlayerIdle.frames.length > 0
-          ? (() => {
-              const totalMs = Math.max(100, gifPlayerIdle.totalDurationMs);
-              const targetMs = (now % totalMs);
-              let acc = 0;
-              for (let fi = 0; fi < gifPlayerIdle.frames.length; fi += 1) {
-                acc += gifPlayerIdle.durationsMs[fi] ?? 100;
-                if (targetMs <= acc) return gifPlayerIdle.frames[fi] ?? null;
-              }
-              return gifPlayerIdle.frames[gifPlayerIdle.frames.length - 1] ?? null;
-            })()
-          : null;
-      const playerDrawSource: CanvasImageSource | null =
-        atkGifFrame ??
-        idleGifFrame ??
-        (pImg.complete && pImg.naturalWidth > 0 ? pImg : null);
+      const atkProg = isAttacking
+        ? Math.max(0, Math.min(1, (0.34 - pAttackAnimTimer) / 0.34))
+        : 0;
+      const activeAttackClip = isAttacking
+        ? spriteSet.attacks[pAttackStyle] ?? spriteSet.attackFallback
+        : null;
+      const useAtkAnim = Boolean(
+        activeAttackClip &&
+          (activeAttackClip.frames.length > 0 || activeAttackClip.ready),
+      );
+      const useIdleAnim = Boolean(
+        isIdleState && (spriteSet.idle.frames.length > 0 || spriteSet.idle.ready),
+      );
+      const activeClip = isAttacking
+        ? useAtkAnim
+          ? activeAttackClip!
+          : spriteSet.attackFallback
+        : isDashing
+          ? spriteSet.dash
+          : !pOnGround
+            ? pJumpsLeft <= 0 && hasDoubleJump
+              ? spriteSet.doubleJump!
+              : spriteSet.jump
+            : pCrouching && hasRealCrouch
+              ? spriteSet.crouch!
+              : isMoving
+                ? spriteSet.walk
+                : useIdleAnim
+                  ? spriteSet.idle
+                  : spriteSet.idleFallback;
 
-      if (playerDrawSource) {
-        ctx.save();
-        const crouchAmt = usingRealCrouch ? 0 : pCrouchBlend;
-        const bounce =
-          pOnGround && isMoving && !isDashing
-            ? Math.abs(Math.sin(pWalkPhase)) * (crouchAmt > 0.3 ? 3 : 6)
-            : 0;
-        const runLean = pOnGround && isMoving && !isDashing ? 0.07 : 0;
-        const airStretchX = !pOnGround ? (pVy < -40 ? -0.07 : pVy > 60 ? 0.05 : 0) : 0;
-        const airStretchY = !pOnGround ? (pVy < -40 ? 0.1 : pVy > 60 ? -0.05 : 0) : 0;
-        const airTilt = !pOnGround ? Math.max(-0.16, Math.min(0.18, pVy * 0.00024)) : 0;
-        let sx = 1 + pLandSquash - pJumpStretch * 0.65 + airStretchX + crouchAmt * 0.16;
-        let sy = 1 - pLandSquash * 0.85 + pJumpStretch + airStretchY - crouchAmt * 0.33;
-        let rot = runLean + airTilt + crouchAmt * 0.12;
-        let lungeShift = 0;
-        let attackLift = 0;
-        if (isDashing) {
-          sx = 1.16;
-          sy = 0.88;
-          rot = 0.24;
-          lungeShift = renderFacing * 8;
-        }
-        if (isAttacking) {
-          if (pComboStep === 2) {
-            lungeShift = renderFacing * 22;
+      const usingRealCrouch = Boolean(hasRealCrouch && activeClip === spriteSet.crouch);
+      const crouchAmt = usingRealCrouch ? 0 : pCrouchBlend;
+      const bounce =
+        pOnGround && isMoving && !isDashing
+          ? Math.abs(Math.sin(pWalkPhase)) * (crouchAmt > 0.3 ? 3 : 6)
+          : 0;
+      const runLean = pOnGround && isMoving && !isDashing ? 0.07 : 0;
+      const airTilt = !pOnGround ? Math.max(-0.16, Math.min(0.18, pVy * 0.00024)) : 0;
+      let sx = 1 + crouchAmt * 0.16;
+      let sy = 1 - crouchAmt * 0.33;
+      let rot = runLean + airTilt + crouchAmt * 0.12;
+      let lungeShift = 0;
+      let attackLift = 0;
+      if (isDashing) {
+        sx = 1.16;
+        sy = 0.88;
+        rot = 0.24;
+        lungeShift = renderFacing * 8;
+      }
+      if (isAttacking) {
+        const isMultiFrameAtk = useAtkAnim && activeClip.frameCount > 1;
+        if (pComboStep === 2) {
+          lungeShift = renderFacing * 22;
+          if (!isMultiFrameAtk) {
             rot = 0.16;
             sx = 1.09 * (1 + crouchAmt * 0.1);
             sy = 0.93 * (1 - crouchAmt * 0.25);
-          } else if (pComboStep === 1) {
-            lungeShift = renderFacing * 15;
+          }
+        } else if (pComboStep === 1) {
+          lungeShift = renderFacing * 15;
+          if (!isMultiFrameAtk) {
             rot = -0.1;
             attackLift = crouchAmt > 0.3 ? 2 : 6;
-          } else {
-            lungeShift = renderFacing * 12;
+          }
+        } else {
+          lungeShift = renderFacing * 12;
+          if (!isMultiFrameAtk) {
             rot = 0.08;
           }
         }
-        const { w: pSw, h: pSh } = getSourceDims(playerDrawSource);
-        const isUsingAtkGif = Boolean(atkGifFrame);
-        const isUsingIdleGif = Boolean(!atkGifFrame && idleGifFrame);
-        const pIsSheet = !isUsingAtkGif && !isUsingIdleGif && pSw > pSh * 1.4;
-        const pFrameCount = pIsSheet ? 4 : 1;
-        const pFrameW = pSw / pFrameCount;
-        const pFrameIdx = pIsSheet
-          ? isDashing
-            ? 0
-            : ((Math.floor(pWalkPhase / 1.45) % pFrameCount) + pFrameCount) % pFrameCount
-          : 0;
-        const isUsingDoubleJump = Boolean(hasDoubleJump && pImg === imgPlayerDoubleJump);
-        const drawH = isUsingAtkGif
-          ? 128
-          : isUsingIdleGif
-            ? 114
-            : usingRealCrouch
-              ? 88
-              : isUsingDoubleJump
-                ? 113
-                : isAttacking
-                  ? 106
-                  : isBoy
-                    ? 108
-                    : 106;
-        const drawW = drawH * (pFrameW / Math.max(1, pSh));
-        ctx.translate(
-          pX + lungeShift,
-          pY + (isUsingAtkGif ? 10 : isUsingIdleGif ? 4 : 2) - bounce - attackLift,
-        );
-        ctx.scale(renderFacing * sx, sy);
-        if (!isUsingAtkGif && !isUsingIdleGif && rot !== 0) ctx.rotate(rot);
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(
-          playerDrawSource,
-          pFrameIdx * pFrameW,
-          0,
-          pFrameW,
-          pSh,
-          -drawW / 2,
-          -drawH,
-          drawW,
-          drawH,
-        );
+      }
+      const isTwoFrameIdleSheet =
+        isIdleState &&
+        activeClip === spriteSet.idle &&
+        activeClip.frames.length === 0 &&
+        activeClip.frameCount === 2;
+      const idleBreath = isTwoFrameIdleSheet
+        ? Math.sin((now / 1000) * 3.1) * 0.026
+        : 0;
+      const idleBlinkFrame = isTwoFrameIdleSheet
+        ? (now % 2400) > 2150
+          ? 1
+          : 0
+        : undefined;
+      const tuner = tunerStateRef.current;
+      const forcedClip =
+        tuner.previewClipKey !== "auto"
+          ? resolveTunerClip(spriteSet, tuner.previewClipKey)
+          : null;
+      const drawClip = forcedClip ?? activeClip;
+
+      if (tuner.showGhostOverlay) {
+        drawSpriteClip(ctx, spriteSet.idle, {
+          x: pX,
+          y: pY,
+          facing: renderFacing,
+          frameIndex: 0,
+          alpha: 0.28,
+        });
+        ctx.save();
+        ctx.strokeStyle = "rgba(225, 29, 72, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(pX - 52, pY);
+        ctx.lineTo(pX + 52, pY);
+        ctx.stroke();
         ctx.restore();
       }
+
+      const isForcedPreview = Boolean(forcedClip);
+      drawSpriteClip(ctx, drawClip, {
+        x: pX + (isForcedPreview ? 0 : lungeShift),
+        y: pY - (isForcedPreview ? 0 : bounce + attackLift),
+        facing: renderFacing,
+        animTimeSec: (now / 1000) * tuner.playbackSpeed,
+        progress:
+          tuner.lockedFrame >= 0
+            ? undefined
+            : isForcedPreview
+              ? tuner.previewClipKey.startsWith("atk-")
+                ? ((now / 1000) * tuner.playbackSpeed * 1.6) % 1
+                : undefined
+              : isAttacking && useAtkAnim
+                ? atkProg
+                : undefined,
+        frameIndex:
+          tuner.lockedFrame >= 0
+            ? tuner.lockedFrame
+            : idleBlinkFrame !== undefined && !isForcedPreview
+              ? idleBlinkFrame
+              : (drawClip === spriteSet.walk || drawClip === spriteSet.dash) &&
+                  drawClip.frameCount > 1 &&
+                  drawClip.frames.length === 0
+                ? isDashing
+                  ? 0
+                  : Math.floor(pWalkPhase / 1.45)
+                : undefined,
+        scaleX: isForcedPreview ? 1 : sx * (1 - idleBreath * 0.65),
+        scaleY: isForcedPreview ? 1 : sy * (1 + idleBreath),
+        rotation: isForcedPreview || useAtkAnim || useIdleAnim ? 0 : rot,
+      });
 
       // Double-jump air-jet propulsion burst
       for (const dj of doubleJumpJets) {
         const p = Math.max(0, dj.timer / dj.maxTimer);
         const expand = 1 - p;
-        const djFrame =
-          gifDoubleJumpJet.frames.length > 0
-            ? getGifFrame(
-                gifDoubleJumpJet,
-                expand * Math.max(0.25, gifDoubleJumpJet.totalDurationMs / 1000),
-              )
+        const djResolved =
+          doubleJumpJetClip.frames.length > 0
+            ? resolveClipFrame(doubleJumpJetClip, { progress: expand })
             : null;
-        if (djFrame) {
-          const { w: sw, h: sh } = getSourceDims(djFrame);
+        if (djResolved) {
           const dh = 98;
-          const dw = dh * (sw / Math.max(1, sh));
+          const dw = dh * (djResolved.sw / Math.max(1, djResolved.sh));
           ctx.save();
           ctx.globalAlpha = Math.min(1, p * 1.4);
-          ctx.drawImage(djFrame, dj.x - dw / 2, dj.y - 12, dw, dh);
+          ctx.drawImage(djResolved.source, dj.x - dw / 2, dj.y - 12, dw, dh);
           ctx.restore();
           continue;
         }
@@ -914,28 +795,59 @@ export function TrainingGroundModal({
         ctx.restore();
       }
 
-      // Clean wireframe slash arcs & energy bolts
+      // Glowing Slash Arcs & Energy Bolts (High visibility against dark slate)
       for (const sl of slashes) {
         const p = Math.max(0, sl.timer / sl.maxTimer);
+        const expand = 1 - p;
+        const arcR = (sl.comboStep === 2 ? 56 : 42) + expand * 18;
         ctx.save();
         ctx.globalAlpha = p;
+        ctx.shadowColor = isBoy ? "#f59e0b" : "#fb7185";
+        ctx.shadowBlur = 12;
         ctx.strokeStyle = isBoy ? "#d97706" : "#e11d48";
-        ctx.lineWidth = sl.comboStep === 2 ? 4 : 2.5;
+        ctx.lineWidth = (sl.comboStep === 2 ? 6 : 4) * p + 1;
         ctx.beginPath();
         ctx.arc(
-          sl.x + sl.dir * 18,
+          sl.x + sl.dir * (16 + expand * 22),
           sl.y,
-          sl.comboStep === 2 ? 52 : 40,
-          sl.dir > 0 ? -Math.PI * 0.42 : Math.PI * 0.58,
-          sl.dir > 0 ? Math.PI * 0.42 : Math.PI * 1.42,
+          arcR,
+          sl.dir > 0 ? -Math.PI * 0.44 : Math.PI * 0.56,
+          sl.dir > 0 ? Math.PI * 0.44 : Math.PI * 1.44,
+        );
+        ctx.stroke();
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2 * p;
+        ctx.beginPath();
+        ctx.arc(
+          sl.x + sl.dir * (20 + expand * 24),
+          sl.y,
+          arcR * 0.88,
+          sl.dir > 0 ? -Math.PI * 0.36 : Math.PI * 0.64,
+          sl.dir > 0 ? Math.PI * 0.36 : Math.PI * 1.36,
         );
         ctx.stroke();
         ctx.restore();
       }
       for (const fb of fireballs) {
+        const projClip = spriteSet.projectiles[fb.style];
+        if (
+          drawProjectileSprite(ctx, projClip, {
+            x: fb.x,
+            y: fb.y,
+            vx: fb.vx,
+            vy: fb.vy,
+            style: fb.style,
+            timeSec: now / 1000,
+          })
+        ) {
+          continue;
+        }
         ctx.save();
-        ctx.strokeStyle = isBoy ? "#d97706" : "#e11d48";
-        ctx.fillStyle = isBoy ? "#fef08a" : "#ffe4e6";
+        ctx.shadowColor = isBoy ? "#fbbf24" : "#fb7185";
+        ctx.shadowBlur = 14;
+        ctx.strokeStyle = isBoy ? "#fef08a" : "#fda4af";
+        ctx.fillStyle = isBoy ? "#fde047" : "#fb7185";
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(fb.x, fb.y, fb.r, 0, Math.PI * 2);
@@ -950,33 +862,82 @@ export function TrainingGroundModal({
 
     rafId = window.requestAnimationFrame(tick);
     return () => {
-      gifDecodeCancelled = true;
-      for (const asset of gifAssetsToCleanup) {
-        for (const bmp of asset.frames) bmp.close();
-        asset.frames.length = 0;
-      }
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       canvas.removeEventListener("mousedown", onMouseDown);
       canvas.removeEventListener("contextmenu", onContextMenu);
     };
-  }, [playerGender]);
+  }, [activeSpriteSet, girlSkinId, playerGender]);
 
   return (
-    <div className="fixed inset-0 z-[66] flex select-none items-center justify-center overflow-hidden bg-slate-900/80 p-1.5 backdrop-blur-sm sm:p-3">
-      <div className="relative my-auto flex max-h-[calc(100dvh-0.75rem)] w-full max-w-[min(97vw,max(320px,calc((100dvh-7.25rem)*16/9)))] flex-col overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-2xl sm:max-h-[calc(100dvh-1.5rem)] sm:rounded-3xl">
+    <div className="fixed inset-0 z-[66] flex select-none items-center justify-center overflow-hidden bg-stone-900/70 p-1.5 backdrop-blur-sm sm:p-3">
+      <div className="relative my-auto flex max-h-[calc(100dvh-0.75rem)] w-full max-w-[min(97vw,max(320px,calc((100dvh-7.25rem)*16/9)))] flex-col overflow-hidden rounded-2xl border border-[#d6c6ae] bg-[#f8f3ea] shadow-2xl sm:max-h-[calc(100dvh-1.5rem)] sm:rounded-3xl">
         {/* Top Minimalist HUD */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfd1bc] bg-[#f2eadc] px-4 py-2 text-xs text-[#4a3728]">
           <div className="flex items-center gap-2.5">
-            <span className="rounded-full border border-slate-400 bg-white px-2.5 py-0.5 font-bold tracking-wider text-slate-900">
+            <span className="rounded-full border border-[#b99f7d] bg-[#fbf7f0] px-2.5 py-0.5 font-bold tracking-wider text-[#4a3728]">
               訓練場
             </span>
-            <span className="text-[11px] font-semibold text-slate-500">
-              純白線條動作測試場（斜坡・跳台・假人）
+            <span className="text-[11px] font-semibold text-[#7d664f]">
+              羊皮紙大地色動作測試場（斜坡・跳台・假人）
             </span>
           </div>
           <div className="flex items-center gap-2.5">
+            {playerGender === "girl" && (
+              <button
+                type="button"
+                onClick={() =>
+                  setGirlSkinId((prev) =>
+                    prev === "girl-valkyrie"
+                      ? "girl-calico"
+                      : prev === "girl-calico"
+                        ? "girl-snowman"
+                        : prev === "girl-snowman"
+                          ? "girl-mushroom"
+                          : prev === "girl-mushroom"
+                            ? "girl-pajama"
+                            : prev === "girl-pajama"
+                              ? "girl-blackcat"
+                              : prev === "girl-blackcat"
+                                ? "girl-caterpillar"
+                                : prev === "girl-caterpillar"
+                                  ? "default-girl"
+                                  : "girl-valkyrie",
+                  )
+                }
+                className="cursor-pointer rounded-lg border border-amber-400 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 transition hover:bg-amber-100"
+              >
+                造型：
+                {girlSkinId === "girl-valkyrie"
+                  ? "聖騎士女武神裝"
+                  : girlSkinId === "girl-calico"
+                    ? "三花貓耳冬裝"
+                    : girlSkinId === "girl-snowman"
+                      ? "雪人少女冬日裝"
+                      : girlSkinId === "girl-mushroom"
+                        ? "紅帽蘑菇少女"
+                        : girlSkinId === "girl-pajama"
+                          ? "星月睡衣少女"
+                          : girlSkinId === "girl-blackcat"
+                            ? "黑貓斗篷少女"
+                            : girlSkinId === "girl-caterpillar"
+                              ? "黃金毛蟲冬裝"
+                              : "暖意少女"}
+                （點我換裝）
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTunerOpen((prev) => !prev)}
+              className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                tunerOpen
+                  ? "border-sky-500 bg-sky-100 text-sky-900"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              ⚙ 動作精修
+            </button>
             <span className="rounded border border-slate-300 bg-white px-2.5 py-0.5 font-mono text-[11px] font-bold text-slate-800">
               狀態：{actionReadout}
             </span>
@@ -990,8 +951,23 @@ export function TrainingGroundModal({
           </div>
         </div>
 
-        {/* 16:9 Pure White Stage */}
-        <div className="relative aspect-[16/9] w-full bg-white">
+        {/* 16:9 Warm Parchment Stage */}
+        <div className="relative aspect-[16/9] w-full bg-[#efe6d5]">
+          {tunerOpen && (
+            <SpriteTunerOverlay
+              spriteSet={activeSpriteSet}
+              tunerState={tunerState}
+              onChangeState={setTunerState}
+              onClose={() => {
+                setTunerOpen(false);
+                setTunerState((prev) => ({
+                  ...prev,
+                  previewClipKey: "auto",
+                  lockedFrame: -1,
+                }));
+              }}
+            />
+          )}
           <canvas
             ref={canvasRef}
             className="h-full w-full cursor-crosshair object-contain"
@@ -999,7 +975,7 @@ export function TrainingGroundModal({
         </div>
 
         {/* Bottom Controls Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2 text-[11px] text-slate-700">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#dfd1bc] bg-[#f2eadc] px-4 py-2 text-[11px] text-[#5c4632]">
           <span>
             <strong className="text-slate-950">A / D</strong> 移動　
             <strong className="text-slate-950">W / Space</strong> 跳躍（可二段跳）　
